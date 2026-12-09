@@ -37,8 +37,10 @@ add_library(volt_nx SHARED
 target_include_directories(volt_nx PRIVATE ${VOLT_CORE_INCLUDES})
 target_link_libraries(volt_nx PRIVATE log)
 
-add_executable(volt_nx_test
-    ${VOLT_CORE_SOURCES}
-    native/tests/volt_nx_test.cpp
-)
-target_include_directories(volt_nx_test PRIVATE ${VOLT_CORE_INCLUDES})
+if(NOT ANDROID)
+    add_executable(volt_nx_test
+        ${VOLT_CORE_SOURCES}
+        native/tests/volt_nx_test.cpp
+    )
+    target_include_directories(volt_nx_test PRIVATE ${VOLT_CORE_INCLUDES})
+endif()
