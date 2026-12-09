@@ -17,8 +17,9 @@ bool processGpuPushbuffer(const Memory& mem, uint64_t addr, uint64_t sizeBytes, 
     if (sizeBytes == 0ULL || (sizeBytes % 4ULL) != 0ULL) {
         return false;
     }
-    std::vector<uint8_t> data;
-    if (!mem.readBytes(addr, static_cast<size_t>(sizeBytes), data)) {
+    const size_t count = static_cast<size_t>(sizeBytes);
+    std::vector<uint8_t> data(count);
+    if (mem.readBytes(addr, data.data(), count) != count) {
         return false;
     }
 

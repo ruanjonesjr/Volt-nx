@@ -39,7 +39,7 @@ bool NsoLoader::mapIntoMemory(const std::vector<uint8_t>& bytes, uint64_t baseAd
         if (size == 0U) return true;
         if (static_cast<size_t>(fileOff) + static_cast<size_t>(size) > bytes.size()) return false;
         std::vector<uint8_t> slice(bytes.begin() + fileOff, bytes.begin() + fileOff + size);
-        return mem.writeBytes(baseAddr + memOff, slice);
+        return mem.writeBytes(baseAddr + memOff, slice.data(), slice.size()) == slice.size();
     };
 
     if (!copySegment(hdr.textOffset, hdr.textMemOffset, hdr.textSize)) return false;
