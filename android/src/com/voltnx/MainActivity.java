@@ -3,6 +3,10 @@ package com.voltnx;
 import android.app.Activity;
 import android.content.Intent;
 import android.graphics.Canvas;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.net.Uri;
@@ -29,12 +33,14 @@ public class MainActivity extends Activity {
 
     public native long nativeAdvanceTicks(long frames);
     public native String nativeGetStatus(long buttons);
+    public native String nativeRunRom(String romPath, long frames, long buttons);
 
     private final Handler uiHandler = new Handler(Looper.getMainLooper());
     private SurfaceView surfaceView;
     private TextView logView;
     private volatile boolean running = false;
     private String selectedRom = "Nenhuma ROM selecionada";
+    private String cachedRomPath = "";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -139,8 +145,12 @@ public class MainActivity extends Activity {
             public void run() {
                 String status;
                 try {
-                    nativeAdvanceTicks(frames);
-                    status = nativeGetStatus(1L);
+                    if (cachedRomPath != null && !cachedRomPath.isEmpty()) {
+                        status = nativeRunRom(cachedRomPath, frames, 1L);
+                    } else {
+                        nativeAdvanceTicks(frames);
+                        status = nativeGetStatus(1L);
+                    }
                 } catch (Throwable t) {
                     status = "JNI indisponivel neste build: " + t.getMessage();
                 }
@@ -163,7 +173,32 @@ public class MainActivity extends Activity {
         if (requestCode == PICK_ROM_CODE && resultCode == RESULT_OK && data != null && data.getData() != null) {
             Uri uri = data.getData();
             selectedRom = uri.toString();
-            logView.setText("ROM selecionada:\n" + selectedRom);
+            String copied = copyUriToCache(uri);
+            if (copied != null) {
+                cachedRomPath = copied;
+                logView.setText("ROM pronta:\n" + selectedRom + "\nCache: " + cachedRomPath);
+            } else {
+                cachedRomPath = "";
+                logView.setText("Falha ao copiar ROM do URI:\n" + selectedRom);
+            }
         }
+    }
+
+    private String copyUriToCache(Uri uri) {
+        File outFile = new File(getCacheDir(), "selected_rom.nsp");
+        try (InputStream in = getContentResolver().openInputStream(uri);
+             OutputStream out = new FileOutputStream(outFile)) {
+            if (in == null) return null;
+            byte[] buf = new byte[65536];
+            int n;
+            while ((n = in.read(buf)) != -1) {
+                out.write(buf, 0, n);
+            }
+            out.flush();
+            return outFile.getAbsolutePath();
+        } catch (Throwable t) {
+            return null;
+        }
+    }
     }
 }
