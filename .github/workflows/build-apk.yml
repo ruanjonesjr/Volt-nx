@@ -22,21 +22,17 @@ jobs:
       - name: Install Android SDK, NDK and CMake
         run: |
           set -e
-          SDK_ROOT="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
-          mkdir -p "$SDK_ROOT"
+          SDK_ROOT="$HOME/android-sdk"
+          CMDLINE_DIR="$SDK_ROOT/cmdline-tools/latest"
+          CMDLINE_ZIP="/tmp/cmdline-tools.zip"
 
-          SDKMANAGER="$(find "$SDK_ROOT" -name "sdkmanager" -type f 2>/dev/null | head -n 1 || true)"
-          if [ -z "$SDKMANAGER" ]; then
-            CMDLINE_ZIP="/tmp/cmdline-tools.zip"
-            curl -fsSL "https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip" -o "$CMDLINE_ZIP"
-            mkdir -p "$SDK_ROOT/cmdline-tools/latest"
-            unzip -q "$CMDLINE_ZIP" -d "$SDK_ROOT/cmdline-tools/tmp_extract"
-            mv "$SDK_ROOT/cmdline-tools/tmp_extract/cmdline-tools/"* "$SDK_ROOT/cmdline-tools/latest/"
-            rm -rf "$SDK_ROOT/cmdline-tools/tmp_extract" "$CMDLINE_ZIP"
-            SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
-          fi
+          mkdir -p "$CMDLINE_DIR"
+          curl -fsSL "https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip" -o "$CMDLINE_ZIP"
+          unzip -q "$CMDLINE_ZIP" -d "$SDK_ROOT/cmdline-tools/tmp_extract"
+          mv "$SDK_ROOT/cmdline-tools/tmp_extract/cmdline-tools/"* "$CMDLINE_DIR/"
+          rm -rf "$SDK_ROOT/cmdline-tools/tmp_extract" "$CMDLINE_ZIP"
 
-          chmod +x "$SDKMANAGER"
+          SDKMANAGER="$CMDLINE_DIR/bin/sdkmanager"
           (yes || true) | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null
           "$SDKMANAGER" --sdk_root="$SDK_ROOT" \
             "platform-tools" \
@@ -47,7 +43,7 @@ jobs:
 
       - name: Ensure local.properties points to SDK and NDK
         run: |
-          SDK_ROOT="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
+          SDK_ROOT="$HOME/android-sdk"
           printf "sdk.dir=%s\nndk.dir=%s/ndk/27.0.12077973\n" "$SDK_ROOT" "$SDK_ROOT" > local.properties
 
       - name: Build Debug APK
