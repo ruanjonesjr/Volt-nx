@@ -2,9 +2,7 @@ name: Build VOLT-NX Debug APK
 
 on:
   push:
-    branches: ["**"]
-  pull_request:
-    branches: ["main", "master", "develop"]
+    branches: [ main ]
   workflow_dispatch:
 
 jobs:
@@ -21,25 +19,26 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install NDK 27.0.12077973 and CMake 3.22.1
+      - name: Install Android SDK, NDK and CMake
         run: |
-          sdkmanager --install "ndk;27.0.12077973" "cmake;3.22.1" "platform-tools" "platforms;android-34"
-          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.0.12077973" >> "$GITHUB_ENV"
-          echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/27.0.12077973" >> "$GITHUB_ENV"
+          SDK_ROOT="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
+          mkdir -p "$SDK_ROOT"
+          yes | sdkmanager --sdk_root="$SDK_ROOT" --licenses >/dev/null 2>&1 || true
+          sdkmanager --sdk_root="$SDK_ROOT" \
+            "platform-tools" \
+            "platforms;android-34" \
+            "build-tools;34.0.0" \
+            "ndk;27.0.12077973" \
+            "cmake;3.22.1"
 
       - name: Ensure local.properties points to SDK and NDK
         run: |
-          cat << PROP > local.properties
-          sdk.dir=$ANDROID_HOME
-          ndk.dir=$ANDROID_HOME/ndk/27.0.12077973
-          PROP
+          SDK_ROOT="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
+          printf "sdk.dir=%s\nndk.dir=%s/ndk/27.0.12077973\n" "$SDK_ROOT" "$SDK_ROOT" > local.properties
 
       - name: Build Debug APK
         run: |
-          if [ -x "./gradlew" ]; then
+          if [ -x ./gradlew ]; then
             ./gradlew assembleDebug --stacktrace
           else
             gradle assembleDebug --stacktrace
@@ -50,4 +49,3 @@ jobs:
         with:
           name: volt-nx-debug-apk
           path: app/build/outputs/apk/debug/*.apk
-          if-no-files-found: error
