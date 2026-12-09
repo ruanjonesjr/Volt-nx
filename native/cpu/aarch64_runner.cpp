@@ -1,0 +1,623 @@
+#include "aarch64_runner.h"
+#include "cpu_context.h"
+#include "memory.h"
+#include <vector>
+
+namespace {
+int64_t signExtend64(uint64_t val, unsigned bits) {
+    if (bits == 0 || bits >= 64) return static_cast<int64_t>(val);
+    uint64_t signBit = 1ULL << (bits - 1);
+    if ((val & signBit) != 0ULL) {
+        val |= (~0ULL << bits);
+    }
+    return static_cast<int64_t>(val);
+}
+
+bool evaluateCondition(uint32_t cond, const NzcvFlags& f) {
+    switch (cond & 0xFU) {
+        case 0x0U: return f.z;                       // EQ (Z == 1)
+        case 0x1U: return !f.z;                      // NE (Z == 0)
+        case 0x2U: return f.c;                       // CS / HS (C == 1)
+        case 0x3U: return !f.c;                      // CC / LO (C == 0)
+        case 0x4U: return f.n;                       // MI (N == 1)
+        case 0x5U: return !f.n;                      // PL (N == 0)
+        case 0x6U: return f.v;                       // VS (V == 1)
+        case 0x7U: return !f.v;                      // VC (V == 0)
+        case 0x8U: return f.c && !f.z;               // HI (C == 1 && Z == 0)
+        case 0x9U: return !(f.c && !f.z);            // LS (!(C == 1 && Z == 0))
+        case 0xAU: return f.n == f.v;                // GE (N == V)
+        case 0xBU: return f.n != f.v;                // LT (N != V)
+        case 0xCU: return !f.z && (f.n == f.v);      // GT (Z == 0 && N == V)
+        case 0xDU: return !(!f.z && (f.n == f.v));   // LE (!(Z == 0 && N == V))
+        case 0xEU: return true;                      // AL
+        case 0xFU: return true;                      // NV (treated as always in AArch64)
+        default:   return false;
+    }
+}
+
+uint64_t applyShift64(uint64_t val, uint32_t shiftType, unsigned amount) {
+    amount &= 63U;
+    if (amount == 0U) return val;
+    switch (shiftType & 0x3U) {
+        case 0x0U: return val << amount; // LSL
+        case 0x1U: return val >> amount; // LSR
+        case 0x2U: {                     // ASR
+            int64_t sval = static_cast<int64_t>(val);
+            return static_cast<uint64_t>(sval >> amount);
+        }
+        case 0x3U: return (val >> amount) | (val << ((64U - amount) & 63U)); // ROR
+        default:   return val;
+    }
+}
+
+uint32_t applyShift32(uint32_t val, uint32_t shiftType, unsigned amount) {
+    amount &= 31U;
+    if (amount == 0U) return val;
+    switch (shiftType & 0x3U) {
+        case 0x0U: return val << amount; // LSL
+        case 0x1U: return val >> amount; // LSR
+        case 0x2U: {                     // ASR
+            int32_t sval = static_cast<int32_t>(val);
+            return static_cast<uint32_t>(sval >> amount);
+        }
+        case 0x3U: return (val >> amount) | (val << ((32U - amount) & 31U)); // ROR
+        default:   return val;
+    }
+}
+
+uint64_t extractUnsignedBitfield64(uint64_t src, unsigned immr, unsigned imms) {
+    immr &= 63U;
+    imms &= 63U;
+    if (imms >= immr) {
+        unsigned width = imms - immr + 1U;
+        uint64_t mask = (width == 64U) ? ~0ULL : ((1ULL << width) - 1ULL);
+        return (src >> immr) & mask;
+    }
+    uint64_t rotated = (immr == 0U) ? src : ((src >> immr) | (src << ((64U - immr) & 63U)));
+    unsigned width = imms + 1U;
+    uint64_t mask = (width == 64U) ? ~0ULL : ((1ULL << width) - 1ULL);
+    return rotated & mask;
+}
+
+uint64_t extractSignedBitfield64(uint64_t src, unsigned immr, unsigned imms) {
+    uint64_t uval = extractUnsignedBitfield64(src, immr, imms);
+    if (imms >= immr) {
+        unsigned width = imms - immr + 1U;
+        return static_cast<uint64_t>(signExtend64(uval, width));
+    }
+    unsigned width = imms + 1U;
+    return static_cast<uint64_t>(signExtend64(uval, width));
+}
+
+uint32_t readU32Le(const std::vector<uint8_t>& buf) {
+    uint32_t out = 0U;
+    for (size_t i = 0; i < 4 && i < buf.size(); ++i) {
+        out |= (static_cast<uint32_t>(buf[i]) << (i * 8));
+    }
+    return out;
+}
+
+std::vector<uint8_t> writeU32Le(uint32_t val) {
+    std::vector<uint8_t> out(4, 0U);
+    for (size_t i = 0; i < 4; ++i) {
+        out[i] = static_cast<uint8_t>((val >> (i * 8)) & 0xFFU);
+    }
+    return out;
+}
+
+uint64_t readU64Le(const std::vector<uint8_t>& buf) {
+    uint64_t out = 0ULL;
+    for (size_t i = 0; i < 8 && i < buf.size(); ++i) {
+        out |= (static_cast<uint64_t>(buf[i]) << (i * 8));
+    }
+    return out;
+}
+
+std::vector<uint8_t> writeU64Le(uint64_t val) {
+    std::vector<uint8_t> out(8, 0U);
+    for (size_t i = 0; i < 8; ++i) {
+        out[i] = static_cast<uint8_t>((val >> (i * 8)) & 0xFFU);
+    }
+    return out;
+}
+
+void updateAddFlags64(NzcvFlags& flags, uint64_t lhs, uint64_t rhs, uint64_t result) {
+    flags.n = ((result >> 63) & 1ULL) != 0ULL;
+    flags.z = (result == 0ULL);
+    flags.c = (result < lhs);
+    flags.v = (((~(lhs ^ rhs)) & (lhs ^ result)) >> 63) & 1ULL;
+}
+
+void updateSubFlags64(NzcvFlags& flags, uint64_t lhs, uint64_t rhs, uint64_t result) {
+    flags.n = ((result >> 63) & 1ULL) != 0ULL;
+    flags.z = (result == 0ULL);
+    flags.c = (lhs >= rhs);
+    flags.v = ((((lhs ^ rhs)) & (lhs ^ result)) >> 63) & 1ULL;
+}
+
+void updateAddFlags32(NzcvFlags& flags, uint32_t lhs, uint32_t rhs, uint32_t result) {
+    flags.n = ((result >> 31) & 1U) != 0U;
+    flags.z = (result == 0U);
+    flags.c = (result < lhs);
+    flags.v = (((~(lhs ^ rhs)) & (lhs ^ result)) >> 31) & 1U;
+}
+
+void updateSubFlags32(NzcvFlags& flags, uint32_t lhs, uint32_t rhs, uint32_t result) {
+    flags.n = ((result >> 31) & 1U) != 0U;
+    flags.z = (result == 0U);
+    flags.c = (lhs >= rhs);
+    flags.v = ((((lhs ^ rhs)) & (lhs ^ result)) >> 31) & 1U;
+}
+
+void updateLogicFlags64(NzcvFlags& flags, uint64_t result) {
+    flags.n = ((result >> 63) & 1ULL) != 0ULL;
+    flags.z = (result == 0ULL);
+    flags.c = false;
+    flags.v = false;
+}
+
+void updateLogicFlags32(NzcvFlags& flags, uint32_t result) {
+    flags.n = ((result >> 31) & 1U) != 0U;
+    flags.z = (result == 0U);
+    flags.c = false;
+    flags.v = false;
+}
+} // namespace
+
+Aarch64RunResult Aarch64Runner::stepOnce(CpuContext& cpu, Memory& mem) {
+    Aarch64RunResult res{};
+    std::vector<uint8_t> raw;
+    if (!mem.readBytes(cpu.pc(), 4U, raw) || raw.size() < 4U) {
+        res.stopReason = Aarch64StopReason::MemoryFault;
+        return res;
+    }
+
+    uint32_t insn = static_cast<uint32_t>(raw[0]) |
+                    (static_cast<uint32_t>(raw[1]) << 8) |
+                    (static_cast<uint32_t>(raw[2]) << 16) |
+                    (static_cast<uint32_t>(raw[3]) << 24);
+    res.lastInstruction = insn;
+
+    // NOP: 0xD503201F
+    if (insn == 0xD503201FU) {
+        cpu.recordInstruction();
+        cpu.advancePc(4ULL);
+        res.stepsExecuted = 1ULL;
+        return res;
+    }
+
+    // ADR / ADRP (PC-relative addressing):
+    // op (bit 31) | immlo (bits 30:29) | 10000 (bits 28:24) | immhi (bits 23:5) | Rd (bits 4:0)
+    // Mask: 0x1F000000U, Match: 0x10000000U (covers ADR op=0 and ADRP op=1)
+    if ((insn & 0x1F000000U) == 0x10000000U) {
+        bool isPage = ((insn >> 31) & 1U) != 0U;
+        uint64_t immlo = static_cast<uint64_t>((insn >> 29) & 0x3U);
+        uint64_t immhi = static_cast<uint64_t>((insn >> 5) & 0x7FFFFU);
+        uint64_t imm21 = (immhi << 2) | immlo;
+        int64_t signedImm = signExtend64(imm21, 21);
+        size_t rd = static_cast<size_t>(insn & 0x1FU);
+
+        uint64_t result = 0ULL;
+        if (isPage) {
+            uint64_t basePage = cpu.pc() & ~0xFFFULL;
+            int64_t pageOffset = signedImm << 12;
+            result = static_cast<uint64_t>(static_cast<int64_t>(basePage) + pageOffset);
+        } else {
+            result = static_cast<uint64_t>(static_cast<int64_t>(cpu.pc()) + signedImm);
+        }
+
+        cpu.setX(rd, result);
+        cpu.recordInstruction();
+        cpu.advancePc(4ULL);
+        res.stepsExecuted = 1ULL;
+        return res;
+    }
+
+    // BR / BLR / RET (unconditional branch, register)
+    if ((insn & 0xFFFFFC1FU) == 0xD61F0000U ||
+        (insn & 0xFFFFFC1FU) == 0xD63F0000U ||
+        (insn & 0xFFFFFC1FU) == 0xD65F0000U) {
+        uint32_t opc = (insn >> 21) & 0xFU;
+        size_t rn = static_cast<size_t>((insn >> 5) & 0x1FU);
+        uint64_t target = cpu.getX(rn);
+
+        if (opc == 0x1U) { // BLR
+            cpu.setX(30, cpu.pc() + 4ULL);
+        }
+
+        cpu.recordInstruction();
+        cpu.setPc(target);
+        res.stepsExecuted = 1ULL;
+        return res;
+    }
+
+    // B.cond: 01010100 (bits 31:24) | imm19 (bits 23:5) | 0 (bit 4) | cond (bits 3:0)
+    if ((insn & 0xFF000010U) == 0x54000000U) {
+        uint32_t cond = insn & 0xFU;
+        uint64_t imm19 = static_cast<uint64_t>((insn >> 5) & 0x7FFFFU);
+        int64_t offset = signExtend64(imm19 << 2, 21);
+        cpu.recordInstruction();
+        if (evaluateCondition(cond, cpu.nzcv())) {
+            cpu.setPc(static_cast<uint64_t>(static_cast<int64_t>(cpu.pc()) + offset));
+        } else {
+            cpu.advancePc(4ULL);
+        }
+        res.stepsExecuted = 1ULL;
+        return res;
+    }
+
+    // SVC #imm16: 1101 0100 000 <imm16:16> 000 01
+    if ((insn & 0xFFE0001FU) == 0xD4000001U) {
+        uint16_t imm16 = static_cast<uint16_t>((insn >> 5) & 0xFFFFU);
+        cpu.recordInstruction();
+        cpu.advancePc(4ULL);
+        res.stepsExecuted = 1ULL;
+        res.lastSvcImm = imm16;
+        res.stopReason = Aarch64StopReason::SvcCall;
+        return res;
+    }
+
+    // B / BL: op (bit 31) | 00101 | imm26 (bits 25:0)
+    if ((insn & 0x7C000000U) == 0x14000000U) {
+        bool isLink = ((insn >> 31) & 1U) != 0U;
+        uint64_t imm26 = static_cast<uint64_t>(insn & 0x03FFFFFFU);
+        int64_t offset = signExtend64(imm26 << 2, 28);
+        if (isLink) {
+            cpu.setX(30, cpu.pc() + 4ULL);
+        }
+        cpu.recordInstruction();
+        cpu.setPc(static_cast<uint64_t>(static_cast<int64_t>(cpu.pc()) + offset));
+        res.stepsExecuted = 1ULL;
+        return res;
+    }
+
+    // Move wide immediate (64-bit)
+    if ((insn & 0x9F800000U) == 0x92800000U) {
+        uint32_t opc = (insn >> 29) & 0x3U;
+        unsigned shift = ((insn >> 21) & 0x3U) * 16U;
+        uint64_t imm16 = static_cast<uint64_t>((insn >> 5) & 0xFFFFU);
+        size_t rd = static_cast<size_t>(insn & 0x1FU);
+
+        uint64_t val = 0ULL;
+        if (opc == 0x2U) {
+            val = imm16 << shift;
+        } else if (opc == 0x0U) {
+            val = ~(imm16 << shift);
+        } else if (opc == 0x3U) {
+            uint64_t mask = ~(0xFFFFULL << shift);
+            val = (cpu.getX(rd) & mask) | (imm16 << shift);
+        } else {
+            res.stopReason = Aarch64StopReason::InvalidInstruction;
+            return res;
+        }
+
+        cpu.setX(rd, val);
+        cpu.recordInstruction();
+        cpu.advancePc(4ULL);
+        res.stepsExecuted = 1ULL;
+        return res;
+    }
+
+    // ADD / ADDS / SUB / SUBS (shifted register) 32-bit (sf=0) & 64-bit (sf=1)
+    if ((insn & 0x1F200000U) == 0x0B000000U) {
+        bool is64 = ((insn >> 31) & 1U) != 0U;
+        bool isSub = ((insn >> 30) & 1U) != 0U;
+        bool setFlags = ((insn >> 29) & 1U) != 0U;
+        uint32_t shiftType = (insn >> 22) & 0x3U;
+        if (shiftType == 0x3U) {
+            res.stopReason = Aarch64StopReason::InvalidInstruction;
+            return res;
+        }
+        unsigned imm6 = static_cast<unsigned>((insn >> 10) & 0x3FU);
+        size_t rm = static_cast<size_t>((insn >> 16) & 0x1FU);
+        size_t rn = static_cast<size_t>((insn >> 5) & 0x1FU);
+        size_t rd = static_cast<size_t>(insn & 0x1FU);
+
+        if (is64) {
+            uint64_t lhs = (rn == 31U) ? 0ULL : cpu.getX(rn);
+            uint64_t rhsRaw = (rm == 31U) ? 0ULL : cpu.getX(rm);
+            uint64_t rhs = applyShift64(rhsRaw, shiftType, imm6);
+            uint64_t out = isSub ? (lhs - rhs) : (lhs + rhs);
+
+            if (setFlags) {
+                if (isSub) {
+                    updateSubFlags64(cpu.nzcv(), lhs, rhs, out);
+                } else {
+                    updateAddFlags64(cpu.nzcv(), lhs, rhs, out);
+                }
+            }
+            if (!(setFlags && rd == 31U)) {
+                cpu.setX(rd, out);
+            }
+        } else {
+            uint32_t lhs = (rn == 31U) ? 0U : static_cast<uint32_t>(cpu.getX(rn) & 0xFFFFFFFFULL);
+            uint32_t rhsRaw = (rm == 31U) ? 0U : static_cast<uint32_t>(cpu.getX(rm) & 0xFFFFFFFFULL);
+            uint32_t rhs = applyShift32(rhsRaw, shiftType, imm6 & 31U);
+            uint32_t out = isSub ? (lhs - rhs) : (lhs + rhs);
+
+            if (setFlags) {
+                if (isSub) {
+                    updateSubFlags32(cpu.nzcv(), lhs, rhs, out);
+                } else {
+                    updateAddFlags32(cpu.nzcv(), lhs, rhs, out);
+                }
+            }
+            if (!(setFlags && rd == 31U)) {
+                cpu.setX(rd, static_cast<uint64_t>(out));
+            }
+        }
+
+        cpu.recordInstruction();
+        cpu.advancePc(4ULL);
+        res.stepsExecuted = 1ULL;
+        return res;
+    }
+
+    // ADD / ADDS (CMN when Rd=31,S=1) / SUB / SUBS (CMP when Rd=31,S=1) imediato 12-bit (32-bit & 64-bit)
+    if ((insn & 0x1F000000U) == 0x11000000U) {
+        bool is64 = ((insn >> 31) & 1U) != 0U;
+        bool isSub = ((insn >> 30) & 1U) != 0U;
+        bool setFlags = ((insn >> 29) & 1U) != 0U;
+        unsigned shift = (((insn >> 22) & 0x1U) != 0U) ? 12U : 0U;
+        uint64_t imm = static_cast<uint64_t>((insn >> 10) & 0xFFFU) << shift;
+        size_t rn = static_cast<size_t>((insn >> 5) & 0x1FU);
+        size_t rd = static_cast<size_t>(insn & 0x1FU);
+
+        if (is64) {
+            uint64_t lhs = (rn == 31U) ? cpu.sp() : cpu.getX(rn);
+            uint64_t out = isSub ? (lhs - imm) : (lhs + imm);
+
+            if (setFlags) {
+                if (isSub) {
+                    updateSubFlags64(cpu.nzcv(), lhs, imm, out);
+                } else {
+                    updateAddFlags64(cpu.nzcv(), lhs, imm, out);
+                }
+            }
+
+            if (!(setFlags && rd == 31U)) {
+                if (rd == 31U) {
+                    cpu.setSp(out);
+                } else {
+                    cpu.setX(rd, out);
+                }
+            }
+        } else {
+            uint32_t lhs = (rn == 31U) ? static_cast<uint32_t>(cpu.sp() & 0xFFFFFFFFULL)
+                                       : static_cast<uint32_t>(cpu.getX(rn) & 0xFFFFFFFFULL);
+            uint32_t imm32 = static_cast<uint32_t>(imm & 0xFFFFFFFFULL);
+            uint32_t out = isSub ? (lhs - imm32) : (lhs + imm32);
+
+            if (setFlags) {
+                if (isSub) {
+                    updateSubFlags32(cpu.nzcv(), lhs, imm32, out);
+                } else {
+                    updateAddFlags32(cpu.nzcv(), lhs, imm32, out);
+                }
+            }
+
+            if (!(setFlags && rd == 31U)) {
+                if (rd == 31U) {
+                    cpu.setSp((cpu.sp() & ~0xFFFFFFFFULL) | static_cast<uint64_t>(out));
+                } else {
+                    cpu.setX(rd, static_cast<uint64_t>(out));
+                }
+            }
+        }
+
+        cpu.recordInstruction();
+        cpu.advancePc(4ULL);
+        res.stepsExecuted = 1ULL;
+        return res;
+    }
+
+    // SBFM / UBFM (64-bit bitfield: SBFX / UBFX)
+    if ((insn & 0xFFC00000U) == 0x93400000U || (insn & 0xFFC00000U) == 0xD3400000U) {
+        bool isUnsigned = ((insn >> 30) & 0x1U) != 0U;
+        unsigned immr = static_cast<unsigned>((insn >> 16) & 0x3FU);
+        unsigned imms = static_cast<unsigned>((insn >> 10) & 0x3FU);
+        size_t rn = static_cast<size_t>((insn >> 5) & 0x1FU);
+        size_t rd = static_cast<size_t>(insn & 0x1FU);
+
+        uint64_t src = (rn == 31U) ? 0ULL : cpu.getX(rn);
+        uint64_t result = isUnsigned
+            ? extractUnsignedBitfield64(src, immr, imms)
+            : extractSignedBitfield64(src, immr, imms);
+
+        cpu.setX(rd, result);
+        cpu.recordInstruction();
+        cpu.advancePc(4ULL);
+        res.stepsExecuted = 1ULL;
+        return res;
+    }
+
+    // Data-processing (2 sources) 64-bit: LSLV (0x9AC02000) / LSRV (0x9AC02400)
+    if ((insn & 0xFFE0FC00U) == 0x9AC02000U || (insn & 0xFFE0FC00U) == 0x9AC02400U) {
+        uint32_t opcode = (insn >> 10) & 0x3FU;
+        size_t rm = static_cast<size_t>((insn >> 16) & 0x1FU);
+        size_t rn = static_cast<size_t>((insn >> 5) & 0x1FU);
+        size_t rd = static_cast<size_t>(insn & 0x1FU);
+
+        uint64_t lhs = (rn == 31U) ? 0ULL : cpu.getX(rn);
+        unsigned amt = static_cast<unsigned>(((rm == 31U) ? 0ULL : cpu.getX(rm)) & 63ULL);
+        uint64_t out = (opcode == 0x08U) ? (lhs << amt) : (lhs >> amt);
+
+        cpu.setX(rd, out);
+        cpu.recordInstruction();
+        cpu.advancePc(4ULL);
+        res.stepsExecuted = 1ULL;
+        return res;
+    }
+
+    // Logical (shifted register) 32-bit (sf=0) & 64-bit (sf=1): AND (opc=0), ORR (opc=1), EOR (opc=2), ANDS/TST (opc=3)
+    if ((insn & 0x1F200000U) == 0x0A000000U) {
+        bool is64 = ((insn >> 31) & 1U) != 0U;
+        uint32_t opc = (insn >> 29) & 0x3U;
+        uint32_t shiftType = (insn >> 22) & 0x3U;
+        unsigned imm6 = static_cast<unsigned>((insn >> 10) & 0x3FU);
+        size_t rm = static_cast<size_t>((insn >> 16) & 0x1FU);
+        size_t rn = static_cast<size_t>((insn >> 5) & 0x1FU);
+        size_t rd = static_cast<size_t>(insn & 0x1FU);
+
+        if (is64) {
+            uint64_t lhs = (rn == 31U) ? 0ULL : cpu.getX(rn);
+            uint64_t rhsRaw = (rm == 31U) ? 0ULL : cpu.getX(rm);
+            uint64_t rhs = applyShift64(rhsRaw, shiftType, imm6);
+
+            uint64_t out = 0ULL;
+            if (opc == 0x0U) {
+                out = lhs & rhs; // AND
+            } else if (opc == 0x1U) {
+                out = lhs | rhs; // ORR
+            } else if (opc == 0x2U) {
+                out = lhs ^ rhs; // EOR
+            } else {
+                out = lhs & rhs; // ANDS / TST
+                updateLogicFlags64(cpu.nzcv(), out);
+            }
+
+            if (!(opc == 0x3U && rd == 31U)) {
+                cpu.setX(rd, out);
+            }
+        } else {
+            uint32_t lhs = (rn == 31U) ? 0U : static_cast<uint32_t>(cpu.getX(rn) & 0xFFFFFFFFULL);
+            uint32_t rhsRaw = (rm == 31U) ? 0U : static_cast<uint32_t>(cpu.getX(rm) & 0xFFFFFFFFULL);
+            uint32_t rhs = applyShift32(rhsRaw, shiftType, imm6 & 31U);
+
+            uint32_t out = 0U;
+            if (opc == 0x0U) {
+                out = lhs & rhs; // ANDW
+            } else if (opc == 0x1U) {
+                out = lhs | rhs; // ORRW
+            } else if (opc == 0x2U) {
+                out = lhs ^ rhs; // EORW
+            } else {
+                out = lhs & rhs; // ANDSW / TSTW
+                updateLogicFlags32(cpu.nzcv(), out);
+            }
+
+            if (!(opc == 0x3U && rd == 31U)) {
+                cpu.setX(rd, static_cast<uint64_t>(out));
+            }
+        }
+
+        cpu.recordInstruction();
+        cpu.advancePc(4ULL);
+        res.stepsExecuted = 1ULL;
+        return res;
+    }
+
+    // STRB / LDRB (8-bit unsigned immediate)
+    if ((insn & 0xFFC00000U) == 0x39000000U || (insn & 0xFFC00000U) == 0x39400000U) {
+        bool isLoad = ((insn >> 22) & 0x1U) != 0U;
+        uint64_t offset = static_cast<uint64_t>((insn >> 10) & 0xFFFU);
+        size_t rn = static_cast<size_t>((insn >> 5) & 0x1FU);
+        size_t rt = static_cast<size_t>(insn & 0x1FU);
+
+        uint64_t base = (rn == 31U) ? cpu.sp() : cpu.getX(rn);
+        uint64_t addr = base + offset;
+
+        if (isLoad) {
+            std::vector<uint8_t> loaded;
+            if (!mem.readBytes(addr, 1U, loaded) || loaded.empty()) {
+                res.stopReason = Aarch64StopReason::MemoryFault;
+                return res;
+            }
+            cpu.setX(rt, static_cast<uint64_t>(loaded[0]));
+        } else {
+            uint8_t b = (rt == 31U) ? 0U : static_cast<uint8_t>(cpu.getX(rt) & 0xFFULL);
+            if (!mem.writeBytes(addr, std::vector<uint8_t>{b})) {
+                res.stopReason = Aarch64StopReason::MemoryFault;
+                return res;
+            }
+        }
+
+        cpu.recordInstruction();
+        cpu.advancePc(4ULL);
+        res.stepsExecuted = 1ULL;
+        return res;
+    }
+
+    // STRW / LDRW (32-bit unsigned immediate)
+    if ((insn & 0xFFC00000U) == 0xB9000000U || (insn & 0xFFC00000U) == 0xB9400000U) {
+        bool isLoad = ((insn >> 22) & 0x1U) != 0U;
+        uint64_t offset = static_cast<uint64_t>((insn >> 10) & 0xFFFU) * 4ULL;
+        size_t rn = static_cast<size_t>((insn >> 5) & 0x1FU);
+        size_t rt = static_cast<size_t>(insn & 0x1FU);
+
+        uint64_t base = (rn == 31U) ? cpu.sp() : cpu.getX(rn);
+        uint64_t addr = base + offset;
+
+        if (isLoad) {
+            std::vector<uint8_t> loaded;
+            if (!mem.readBytes(addr, 4U, loaded) || loaded.size() < 4U) {
+                res.stopReason = Aarch64StopReason::MemoryFault;
+                return res;
+            }
+            cpu.setX(rt, static_cast<uint64_t>(readU32Le(loaded)));
+        } else {
+            uint32_t w = (rt == 31U) ? 0U : static_cast<uint32_t>(cpu.getX(rt) & 0xFFFFFFFFULL);
+            if (!mem.writeBytes(addr, writeU32Le(w))) {
+                res.stopReason = Aarch64StopReason::MemoryFault;
+                return res;
+            }
+        }
+
+        cpu.recordInstruction();
+        cpu.advancePc(4ULL);
+        res.stepsExecuted = 1ULL;
+        return res;
+    }
+
+    // LDR / STR (64-bit unsigned immediate)
+    if ((insn & 0xFFC00000U) == 0xF9000000U || (insn & 0xFFC00000U) == 0xF9400000U) {
+        bool isLoad = ((insn >> 22) & 0x1U) != 0U;
+        uint64_t imm12 = static_cast<uint64_t>((insn >> 10) & 0xFFFU);
+        uint64_t offset = imm12 * 8ULL;
+        size_t rn = static_cast<size_t>((insn >> 5) & 0x1FU);
+        size_t rt = static_cast<size_t>(insn & 0x1FU);
+
+        uint64_t base = (rn == 31U) ? cpu.sp() : cpu.getX(rn);
+        uint64_t addr = base + offset;
+
+        if (isLoad) {
+            std::vector<uint8_t> loaded;
+            if (!mem.readBytes(addr, 8U, loaded) || loaded.size() < 8U) {
+                res.stopReason = Aarch64StopReason::MemoryFault;
+                return res;
+            }
+            cpu.setX(rt, readU64Le(loaded));
+        } else {
+            uint64_t storeVal = (rt == 31U) ? 0ULL : cpu.getX(rt);
+            if (!mem.writeBytes(addr, writeU64Le(storeVal))) {
+                res.stopReason = Aarch64StopReason::MemoryFault;
+                return res;
+            }
+        }
+
+        cpu.recordInstruction();
+        cpu.advancePc(4ULL);
+        res.stepsExecuted = 1ULL;
+        return res;
+    }
+
+    res.stopReason = Aarch64StopReason::InvalidInstruction;
+    return res;
+}
+
+Aarch64RunResult Aarch64Runner::run(CpuContext& cpu, Memory& mem, uint64_t maxSteps) {
+    Aarch64RunResult total{};
+    for (uint64_t i = 0; i < maxSteps; ++i) {
+        Aarch64RunResult step = stepOnce(cpu, mem);
+        total.stepsExecuted += step.stepsExecuted;
+        total.lastInstruction = step.lastInstruction;
+        total.lastSvcImm = step.lastSvcImm;
+        total.stopReason = step.stopReason;
+
+        if (step.stopReason != Aarch64StopReason::None) {
+            return total;
+        }
+    }
+    total.stopReason = Aarch64StopReason::StepBudgetReached;
+    return total;
+}

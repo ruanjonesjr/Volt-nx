@@ -1,0 +1,31 @@
+cmake_minimum_required(VERSION 3.22)
+project(volt_nx_native LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+file(GLOB_RECURSE VOLT_NX_SOURCES CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/cpu/*.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/core/*.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/hle/*.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/gpu/*.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/loader/*.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/vfs/*.cpp"
+)
+
+add_library(volt_nx_core STATIC ${VOLT_NX_SOURCES})
+
+target_include_directories(volt_nx_core PUBLIC
+    "${CMAKE_CURRENT_SOURCE_DIR}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/cpu"
+    "${CMAKE_CURRENT_SOURCE_DIR}/core"
+    "${CMAKE_CURRENT_SOURCE_DIR}/hle"
+    "${CMAKE_CURRENT_SOURCE_DIR}/gpu"
+    "${CMAKE_CURRENT_SOURCE_DIR}/loader"
+    "${CMAKE_CURRENT_SOURCE_DIR}/vfs"
+)
+
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/volt_nx_test.cpp")
+    add_executable(volt_nx_test "${CMAKE_CURRENT_SOURCE_DIR}/tests/volt_nx_test.cpp")
+    target_link_libraries(volt_nx_test PRIVATE volt_nx_core)
+endif()

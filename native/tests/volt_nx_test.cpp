@@ -1,0 +1,465 @@
+#include <cassert>
+#include <iostream>
+#include "cpu.h"
+#include "memory.h"
+#include "aarch64_decoder.h"
+#include "aarch64_executor.h"
+#include "system_timer.h"
+
+int main() {
+    Memory mem(1024 * 1024);
+    Cpu cpu;
+
+    // movz x0, #0x1234 -> 0xD2824680
+    // rev32 w1, w0     -> 0x5AC00801
+    // ret              -> 0xD65F03C0
+    mem.write32(0x0, 0xD2824680U);
+    mem.write32(0x4, 0x5AC00801U);
+    mem.write32(0x8, 0xD65F03C0U);
+
+    Aarch64ExecStats stats = runAarch64Basic(cpu, mem, 0x0, 16);
+    assert(stats.stoppedOnRet);
+    assert(cpu.x[0] == 0x1234ULL);
+    assert(cpu.x[1] == 0x34120000ULL);
+
+    SystemTimer timer;
+    timer.advanceFrames(60, 60);
+    assert(timer.elapsedMs() == 1000ULL);
+
+
+    // 6. Aarch64Runner execution loop (MOVZ, ADD imm, SVC)
+    const uint64_t codeAddr = 0x10008000ULL;
+    std::vector<uint8_t> program;
+    pushWordLe(program, 0xD28000A0U); // MOVZ X0, #5
+    pushWordLe(program, 0x91001C00U); // ADD  X0, X0, #7
+    pushWordLe(program, 0xD4000301U); // SVC  #0x18
+    assert(mem.writeBytes(codeAddr, program));
+
+    cpu.reset(codeAddr, 0x1000F000ULL);
+    Aarch64Runner runner;
+    Aarch64RunResult runRes = runner.run(cpu, mem, 16ULL);
+    assert(runRes.stopReason == Aarch64StopReason::SvcCall);
+    assert(runRes.lastSvcImm == 0x18U);
+    assert(cpu.getX(0) == 12ULL);
+    assert(runRes.stepsExecuted == 3ULL);
+
+
+    // 7. SvcDispatcher connected to ServiceManager & HidInput
+    const uint64_t svcNameAddr = 0x10009000ULL;
+    const char hidSvcName[] = "hid";
+    std::vector<uint8_t> hidNameBytes(hidSvcName, hidSvcName + sizeof(hidSvcName));
+    assert(mem.writeBytes(svcNameAddr, hidNameBytes));
+
+    hid.setButtons(HID_BTN_A | HID_BTN_X);
+    hid.setLeftStick(4096, -2048);
+
+    const uint64_t svcProgAddr = 0x1000A000ULL;
+    std::vector<uint8_t> svcProg;
+    // MOVZ X0, #0x9000 (0x10009000 -> MOVZ X0, #0x9000 + MOVK X0, #0x1000, LSL #16)
+    pushWordLe(svcProg, 0xD2B20000U); // MOVZ X0, #0x9000
+    pushWordLe(svcProg, 0xF2A20000U); // MOVK X0, #0x1000, LSL #16
+    pushWordLe(svcProg, 0xD2800081U); // MOVZ X1, #4
+    pushWordLe(svcProg, 0xD4000021U); // SVC  #0x01 (SVC_QUERY_SERVICE_PORT)
+    assert(mem.writeBytes(svcProgAddr, svcProg));
+
+    cpu.reset(svcProgAddr, 0x1000F000ULL);
+    Aarch64RunResult svcStep = runner.run(cpu, mem, 8ULL);
+    assert(svcStep.stopReason == Aarch64StopReason::SvcCall);
+    assert(svcStep.lastSvcImm == SVC_QUERY_SERVICE_PORT);
+
+    SvcDispatcher dispatcher(services, hid, mem, &timer, &queue, &gpu, &vfs);
+    SvcDispatchOutcome outcome = dispatcher.dispatch(svcStep.lastSvcImm, cpu);
+    assert(outcome.handled);
+    assert(outcome.resultCode == 0U);
+    assert(cpu.getX(0) == 0ULL);
+    assert(cpu.getX(1) == static_cast<uint64_t>(services.getPort("hid")));
+
+    // Test SVC_GET_HID_STATE (0x02)
+    cpu.setPc(svcProgAddr + 12ULL); // ponto após SVC #0x01
+    SvcDispatchOutcome hidOutcome = dispatcher.dispatch(SVC_GET_HID_STATE, cpu);
+    assert(hidOutcome.handled);
+    assert(cpu.getX(1) == (HID_BTN_A | HID_BTN_X));
+
+
+    // 8. Unified EmulatorLoop (Aarch64Runner + SvcDispatcher)
+    const uint64_t loopProgAddr = 0x1000B000ULL;
+    std::vector<uint8_t> loopProg;
+    pushWordLe(loopProg, 0xD2800060U); // MOVZ X0, #3 (HID_BTN_A | HID_BTN_B)
+    pushWordLe(loopProg, 0xD4000061U); // SVC  #0x03 (SVC_SET_HID_BUTTONS)
+    pushWordLe(loopProg, 0xD4000041U); // SVC  #0x02 (SVC_GET_HID_STATE)
+    pushWordLe(loopProg, 0xD4000301U); // SVC  #0x18 (SVC_EXIT_THREAD)
+    assert(mem.writeBytes(loopProgAddr, loopProg));
+
+    cpu.reset(loopProgAddr, 0x1000F000ULL);
+    EmulatorLoop emuLoop(runner, dispatcher, &timer);
+    EmulatorLoopResult loopRes = emuLoop.run(cpu, mem, 32ULL, 10ULL);
+    assert(loopRes.stopReason == EmulatorStopReason::ExitedByGuest);
+    assert(loopRes.svcCount == 3ULL);
+    assert(loopRes.lastSvcImm == SVC_EXIT_THREAD);
+    assert(cpu.getX(1) == 3ULL);
+
+
+    // 9. LDR / STR 64-bit unsigned immediate in guest memory
+    const uint64_t dataAddr = 0x1000C000ULL;
+    const uint64_t lsProgAddr = 0x1000D000ULL;
+    std::vector<uint8_t> lsProg;
+    // MOVZ X1, #0xC000
+    pushWordLe(lsProg, 0xD2980001U);
+    // MOVK X1, #0x1000, LSL #16 -> X1 = 0x1000C000
+    pushWordLe(lsProg, 0xF2A20001U);
+    // MOVZ X0, #0x2A (42)
+    pushWordLe(lsProg, 0xD2800540U);
+    // STR X0, [X1, #8] -> 0xF9000420 (imm12=1 -> offset=8, Rn=1, Rt=0)
+    pushWordLe(lsProg, 0xF9000420U);
+    // LDR X2, [X1, #8] -> 0xF9400422 (imm12=1 -> offset=8, Rn=1, Rt=2)
+    pushWordLe(lsProg, 0xF9400422U);
+    // SVC #0x18 (exit)
+    pushWordLe(lsProg, 0xD4000301U);
+    assert(mem.writeBytes(lsProgAddr, lsProg));
+    (void)dataAddr;
+
+    cpu.reset(lsProgAddr, 0x1000F000ULL);
+    EmulatorLoopResult lsRes = emuLoop.run(cpu, mem, 16ULL, 1ULL);
+    assert(lsRes.stopReason == EmulatorStopReason::ExitedByGuest);
+    assert(cpu.getX(2) == 42ULL);
+
+
+    // 10. SVC_SUBMIT_GPU_PUSHBUFFER (0x05) -> GpuCmdQueue + GpuState
+    const uint64_t svcPbAddr = 0x10002000ULL;
+    std::vector<uint8_t> svcPb;
+    pushWordLe(svcPb, 0x00010000U); // SET_VIEWPORT
+    pushWordLe(svcPb, 1920U);
+    pushWordLe(svcPb, 1080U);
+    pushWordLe(svcPb, 0x00030000U); // DRAW
+    pushWordLe(svcPb, 6U);
+    pushWordLe(svcPb, 1U);
+    pushWordLe(svcPb, 0x00040000U); // END_FRAME
+    assert(mem.writeBytes(svcPbAddr, svcPb));
+
+    const uint64_t gpuSvcProgAddr = 0x1000E000ULL;
+    std::vector<uint8_t> gpuSvcProg;
+    // X0 = 0x10002000 -> MOVZ X0, #0x2000; MOVK X0, #0x1000, LSL #16
+    pushWordLe(gpuSvcProg, 0xD2840000U);
+    pushWordLe(gpuSvcProg, 0xF2A20000U);
+    // X1 = svcPb.size()
+    pushWordLe(gpuSvcProg, 0xD2800001U | (static_cast<uint32_t>(svcPb.size()) << 5));
+    // SVC #0x05 (SVC_SUBMIT_GPU_PUSHBUFFER): 0xD4000001 | (0x05 << 5) = 0xD40000A1
+    pushWordLe(gpuSvcProg, 0xD40000A1U);
+    // SVC #0x18 (exit)
+    pushWordLe(gpuSvcProg, 0xD4000301U);
+    assert(mem.writeBytes(gpuSvcProgAddr, gpuSvcProg));
+
+    cpu.reset(gpuSvcProgAddr, 0x1000F000ULL);
+    EmulatorLoopResult gpuSvcRes = emuLoop.run(cpu, mem, 16ULL, 1ULL);
+    assert(gpuSvcRes.stopReason == EmulatorStopReason::ExitedByGuest);
+    assert(cpu.getX(0) == 0ULL);
+    assert(cpu.getX(1) >= 1ULL);
+
+
+    // 11. Conditional branch B.cond with NZCV flags (SUBS + B.EQ)
+    const uint64_t condProgAddr = 0x1000E400ULL;
+    std::vector<uint8_t> condProg;
+    // MOVZ X0, #10
+    pushWordLe(condProg, 0xD2800140U);
+    // SUBS X0, X0, #10 -> result=0, sets Z=1 (0xF1002800: sf=1,op=1,S=1,10001,imm12=10,Rn=0,Rd=0)
+    pushWordLe(condProg, 0xF1002800U);
+    // B.EQ +8 bytes (imm19 = +2): 0x54000000 | (2 << 5) | 0x0 = 0x54000040
+    pushWordLe(condProg, 0x54000040U);
+    // MOVZ X1, #99 (skipped if B.EQ taken)
+    pushWordLe(condProg, 0xD2800C61U);
+    // MOVZ X1, #77 (target of B.EQ)
+    pushWordLe(condProg, 0xD28009A1U);
+    // SVC #0x18 (exit)
+    pushWordLe(condProg, 0xD4000301U);
+    assert(mem.writeBytes(condProgAddr, condProg));
+
+    cpu.reset(condProgAddr, 0x1000F000ULL);
+    EmulatorLoopResult condRes = emuLoop.run(cpu, mem, 16ULL, 1ULL);
+    assert(condRes.stopReason == EmulatorStopReason::ExitedByGuest);
+    assert(cpu.getX(1) == 77ULL);
+
+
+    // 12. SVC_VFS_READ_FILE (0x06) & SVC_MAP_NSO_FROM_VFS (0x07)
+    const char nsoPath[] = "exefs/main.nso";
+    const uint64_t nsoPathAddr = 0x10009400ULL;
+    const uint64_t nsoDstBase = 0x10006000ULL;
+    std::vector<uint8_t> nsoPathBytes(nsoPath, nsoPath + sizeof(nsoPath));
+    assert(mem.writeBytes(nsoPathAddr, nsoPathBytes));
+    assert(vfs.addFile("exefs/main.nso", nso));
+
+    const uint64_t vfsSvcProgAddr = 0x1000E800ULL;
+    std::vector<uint8_t> vfsSvcProg;
+    // X0 = 0x10009400
+    pushWordLe(vfsSvcProg, 0xD2800000U | (0x9400U << 5));
+    pushWordLe(vfsSvcProg, 0xF2A20000U);
+    // X1 = sizeof(nsoPath)
+    pushWordLe(vfsSvcProg, 0xD2800001U | (static_cast<uint32_t>(sizeof(nsoPath)) << 5));
+    // X2 = 0x10006000
+    pushWordLe(vfsSvcProg, 0xD2800002U | (0x6000U << 5));
+    pushWordLe(vfsSvcProg, 0xF2A20002U);
+    // SVC #0x07 (SVC_MAP_NSO_FROM_VFS): 0xD4000001 | (0x07 << 5) = 0xD40000E1
+    pushWordLe(vfsSvcProg, 0xD40000E1U);
+    // SVC #0x18 (exit)
+    pushWordLe(vfsSvcProg, 0xD4000301U);
+    assert(mem.writeBytes(vfsSvcProgAddr, vfsSvcProg));
+
+    cpu.reset(vfsSvcProgAddr, 0x1000F000ULL);
+    EmulatorLoopResult vfsSvcRes = emuLoop.run(cpu, mem, 16ULL, 1ULL);
+    assert(vfsSvcRes.stopReason == EmulatorStopReason::ExitedByGuest);
+    assert(cpu.getX(0) == 0ULL);
+    std::vector<uint8_t> mappedCheck;
+    assert(mem.readBytes(nsoDstBase, 4U, mappedCheck));
+    assert(mappedCheck.size() == 4U && mappedCheck[0] == 0x1FU && mappedCheck[3] == 0xD5U);
+
+
+    // 13. Logical & shift instructions (AND, ORR, EOR, LSLV, LSRV)
+    const uint64_t logicProgAddr = 0x1000EC00ULL;
+    std::vector<uint8_t> logicProg;
+    // X0 = 0x0F, X1 = 0x33
+    pushWordLe(logicProg, 0xD28001E0U); // MOVZ X0, #0x0F
+    pushWordLe(logicProg, 0xD2800661U); // MOVZ X1, #0x33
+    // ORR X2, X0, X1 -> 0xAA010002 (0x0F | 0x33 = 0x3F)
+    pushWordLe(logicProg, 0xAA010002U);
+    // AND X3, X2, X1 -> 0x8A010043 (0x3F & 0x33 = 0x33)
+    pushWordLe(logicProg, 0x8A010043U);
+    // EOR X4, X3, X0 -> 0xCA000064 (0x33 ^ 0x0F = 0x3C)
+    pushWordLe(logicProg, 0xCA000064U);
+    // X5 = 2 (shift amount)
+    pushWordLe(logicProg, 0xD2800045U); // MOVZ X5, #2
+    // LSL X6, X4, X5 -> 0x9AC52086 (0x3C << 2 = 0xF0)
+    pushWordLe(logicProg, 0x9AC52086U);
+    // LSR X7, X6, X5 -> 0x9AC524C7 (0xF0 >> 2 = 0x3C)
+    pushWordLe(logicProg, 0x9AC524C7U);
+    // SVC #0x18 (exit)
+    pushWordLe(logicProg, 0xD4000301U);
+    assert(mem.writeBytes(logicProgAddr, logicProg));
+
+    cpu.reset(logicProgAddr, 0x1000F000ULL);
+    EmulatorLoopResult logicRes = emuLoop.run(cpu, mem, 16ULL, 1ULL);
+    assert(logicRes.stopReason == EmulatorStopReason::ExitedByGuest);
+    assert(cpu.getX(2) == 0x3FULL);
+    assert(cpu.getX(3) == 0x33ULL);
+    assert(cpu.getX(4) == 0x3CULL);
+    assert(cpu.getX(6) == 0xF0ULL);
+    assert(cpu.getX(7) == 0x3CULL);
+
+
+    // 14. GPU pushbuffer commands: BIND_TEXTURE, SET_BLEND_STATE, SET_SCISSOR
+    const uint64_t extPbAddr = 0x10002800ULL;
+    std::vector<uint8_t> extPb;
+    // BIND_TEXTURE: slot=2, w=512, h=512, addr=0x10005000
+    pushWordLe(extPb, 0x00070000U);
+    pushWordLe(extPb, 2U);
+    pushWordLe(extPb, 512U);
+    pushWordLe(extPb, 512U);
+    pushWordLe(extPb, 0x5000U);
+    pushWordLe(extPb, 0x1000U);
+    // SET_BLEND_STATE: enabled=1, src=6, dst=7
+    pushWordLe(extPb, 0x00080000U);
+    pushWordLe(extPb, 1U);
+    pushWordLe(extPb, 6U);
+    pushWordLe(extPb, 7U);
+    // SET_SCISSOR: x=10, y=20, w=640, h=480
+    pushWordLe(extPb, 0x00090000U);
+    pushWordLe(extPb, 10U);
+    pushWordLe(extPb, 20U);
+    pushWordLe(extPb, 640U);
+    pushWordLe(extPb, 480U);
+    assert(mem.writeBytes(extPbAddr, extPb));
+    assert(processGpuPushbuffer(mem, extPbAddr, extPb.size(), gpu));
+    assert(gpu.hasTexture(2U));
+    assert(gpu.getTexture(2U).width == 512 && gpu.getTexture(2U).address == 0x10005000ULL);
+    assert(gpu.blendState().enabled && gpu.blendState().srcFactor == 6U && gpu.blendState().dstFactor == 7U);
+    assert(gpu.scissorRect().x == 10 && gpu.scissorRect().width == 640);
+
+
+    // 15. CMP (SUBS Rd=31), TST (ANDS Rd=31), UBFX, and SBFX
+    const uint64_t bitsProgAddr = 0x1000EE00ULL;
+    std::vector<uint8_t> bitsProg;
+    // X0 = 0x00000000000000F0ULL -> MOVZ X0, #0xF0
+    pushWordLe(bitsProg, 0xD2801E00U);
+    // CMP X0, #0xF0 -> SUBS XZR, X0, #0xF0: 0xF1000000 | (0xF0 << 10) | (0 << 5) | 31 = 0xF103C01F
+    pushWordLe(bitsProg, 0xF103C01FU);
+    // B.EQ +8 (imm19 = +2): 0x54000040 -> skips next insn if Z==1
+    pushWordLe(bitsProg, 0x54000040U);
+    pushWordLe(bitsProg, 0xD2800001U); // MOVZ X1, #0 (skipped)
+    pushWordLe(bitsProg, 0xD2800021U); // MOVZ X1, #1 (taken)
+
+    // TST X0, X1 -> ANDS XZR, X0, X1: 0xEA01001F (0xF0 & 0x01 == 0 -> Z=1)
+    pushWordLe(bitsProg, 0xEA01001FU);
+    // B.EQ +8 (imm19 = +2): 0x54000040
+    pushWordLe(bitsProg, 0x54000040U);
+    pushWordLe(bitsProg, 0xD2800002U); // MOVZ X2, #0 (skipped)
+    pushWordLe(bitsProg, 0xD2800022U); // MOVZ X2, #1 (taken)
+
+    // UBFX X3, X0, #4, #4 -> UBFM X3, X0, #4, #7: 0xD3400000 | (4 << 16) | (7 << 10) | (0 << 5) | 3 = 0xD3441C03
+    // Extracts bits [7:4] of 0xF0 = 0xF (15)
+    pushWordLe(bitsProg, 0xD3441C03U);
+
+    // X4 = 0x80 (128, bit 7 = 1) -> MOVZ X4, #0x80
+    pushWordLe(bitsProg, 0xD2801004U);
+    // SBFX X5, X4, #7, #1 -> SBFM X5, X4, #7, #7: 0x93400000 | (7 << 16) | (7 << 10) | (4 << 5) | 5 = 0x93471C85
+    // Sign-extends 1-bit set at bit 7 -> 0xFFFFFFFFFFFFFFFFULL
+    pushWordLe(bitsProg, 0x93471C85U);
+
+    // SVC #0x18 (exit)
+    pushWordLe(bitsProg, 0xD4000301U);
+    assert(mem.writeBytes(bitsProgAddr, bitsProg));
+
+    cpu.reset(bitsProgAddr, 0x1000F000ULL);
+    EmulatorLoopResult bitsRes = emuLoop.run(cpu, mem, 32ULL, 1ULL);
+    assert(bitsRes.stopReason == EmulatorStopReason::ExitedByGuest);
+    assert(cpu.getX(1) == 1ULL);
+    assert(cpu.getX(2) == 1ULL);
+    assert(cpu.getX(3) == 0xFULL);
+    assert(cpu.getX(5) == ~0ULL);
+
+
+    // 16. Extended ServiceManager + SVC_ADVANCE_FRAMES (0x08) + SVC_VFS_EXISTS (0x09)
+    assert(services.hasService("fsp-srv"));
+    assert(services.getPort("fsp-srv") != 0U);
+
+    const char romFilePath[] = "romfs/main.bin";
+    const uint64_t romPathAddr = 0x10009500ULL;
+    assert(mem.writeBytes(romPathAddr, std::vector<uint8_t>(romFilePath, romFilePath + sizeof(romFilePath))));
+
+    const uint64_t hleExtProgAddr = 0x1000EE80ULL;
+    std::vector<uint8_t> hleExtProg;
+    // X0 = 0x10009500, X1 = sizeof(romFilePath)
+    pushWordLe(hleExtProg, 0xD2800000U | (0x9500U << 5));
+    pushWordLe(hleExtProg, 0xF2A20000U);
+    pushWordLe(hleExtProg, 0xD2800001U | (static_cast<uint32_t>(sizeof(romFilePath)) << 5));
+    // SVC #0x09 (SVC_VFS_EXISTS): 0xD4000001 | (0x09 << 5) = 0xD4000121
+    pushWordLe(hleExtProg, 0xD4000121U);
+    // X0 = 30 (frames), X1 = 60 (fps)
+    pushWordLe(hleExtProg, 0xD28003C0U); // MOVZ X0, #30
+    pushWordLe(hleExtProg, 0xD2800781U); // MOVZ X1, #60
+    // SVC #0x08 (SVC_ADVANCE_FRAMES): 0xD4000001 | (0x08 << 5) = 0xD4000101
+    pushWordLe(hleExtProg, 0xD4000101U);
+    // SVC #0x18 (exit)
+    pushWordLe(hleExtProg, 0xD4000301U);
+    assert(mem.writeBytes(hleExtProgAddr, hleExtProg));
+
+    cpu.reset(hleExtProgAddr, 0x1000F000ULL);
+    EmulatorLoopResult hleExtRes = emuLoop.run(cpu, mem, 16ULL, 1ULL);
+    assert(hleExtRes.stopReason == EmulatorStopReason::ExitedByGuest);
+    assert(cpu.getX(0) == 0ULL);
+    assert(cpu.getX(1) >= 9600000ULL);
+
+
+    // 17. Indirect register branches: BLR X8 -> ADD X0, X0, #15 -> RET (X30)
+    const uint64_t fnAddr = 0x1000EF40ULL;
+    const uint64_t callerAddr = 0x1000EF00ULL;
+
+    std::vector<uint8_t> fnCode;
+    // ADD X0, X0, #15 -> 0x91003C00
+    pushWordLe(fnCode, 0x91003C00U);
+    // RET (X30) -> 0xD65F03C0
+    pushWordLe(fnCode, 0xD65F03C0U);
+    assert(mem.writeBytes(fnAddr, fnCode));
+
+    std::vector<uint8_t> callerCode;
+    // X0 = 10 -> MOVZ X0, #10
+    pushWordLe(callerCode, 0xD2800140U);
+    // X8 = 0x1000EF40 -> MOVZ X8, #0xEF40; MOVK X8, #0x1000, LSL #16
+    pushWordLe(callerCode, 0xD2800008U | (0xEF40U << 5));
+    pushWordLe(callerCode, 0xF2A20008U);
+    // BLR X8 -> 0xD63F0100 (Rn=8 -> bits 9:5 = 01000 = 0x0100)
+    pushWordLe(callerCode, 0xD63F0100U);
+    // After RET, X0 should be 25; SVC #0x18 (exit)
+    pushWordLe(callerCode, 0xD4000301U);
+    assert(mem.writeBytes(callerAddr, callerCode));
+
+    cpu.reset(callerAddr, 0x1000F000ULL);
+    EmulatorLoopResult indRes = emuLoop.run(cpu, mem, 16ULL, 1ULL);
+    assert(indRes.stopReason == EmulatorStopReason::ExitedByGuest);
+    assert(cpu.getX(0) == 25ULL);
+
+
+    // 18. Register-to-register 64-bit arithmetic (ADD, SUB, ADDS, SUBS)
+    const uint64_t regArithAddr = 0x1000EF80ULL;
+    std::vector<uint8_t> regArithProg;
+    // X0 = 20, X1 = 8
+    pushWordLe(regArithProg, 0xD2800280U); // MOVZ X0, #20
+    pushWordLe(regArithProg, 0xD2800101U); // MOVZ X1, #8
+    // ADD X2, X0, X1 -> 0x8B010002 (20 + 8 = 28)
+    pushWordLe(regArithProg, 0x8B010002U);
+    // SUB X3, X2, X1 -> 0xCB010043 (28 - 8 = 20)
+    pushWordLe(regArithProg, 0xCB010043U);
+    // SUBS X4, X3, X0 -> 0xEB000064 (20 - 20 = 0, sets Z=1)
+    pushWordLe(regArithProg, 0xEB000064U);
+    // B.EQ +8 (imm19 = +2): 0x54000040
+    pushWordLe(regArithProg, 0x54000040U);
+    pushWordLe(regArithProg, 0xD2800005U); // MOVZ X5, #0 (skipped)
+    pushWordLe(regArithProg, 0xD2800025U); // MOVZ X5, #1 (taken)
+    // ADDS X6, X5, X1 -> 0xAB0100A6 (1 + 8 = 9)
+    pushWordLe(regArithProg, 0xAB0100A6U);
+    // SVC #0x18 (exit)
+    pushWordLe(regArithProg, 0xD4000301U);
+    assert(mem.writeBytes(regArithAddr, regArithProg));
+
+    cpu.reset(regArithAddr, 0x1000F000ULL);
+    EmulatorLoopResult regArithRes = emuLoop.run(cpu, mem, 16ULL, 1ULL);
+    assert(regArithRes.stopReason == EmulatorStopReason::ExitedByGuest);
+    assert(cpu.getX(2) == 28ULL);
+    assert(cpu.getX(3) == 20ULL);
+    assert(cpu.getX(4) == 0ULL);
+    assert(cpu.getX(5) == 1ULL);
+    assert(cpu.getX(6) == 9ULL);
+
+
+    // 19. Combined CPU + HLE + GPU diagnostics summary
+    std::string diagSummary = EmulatorDiagnostics::buildSummary(&cpu, &services, &timer, &gpu);
+    assert(!diagSummary.empty());
+    assert(diagSummary.find("CPU[") != std::string::npos);
+    assert(diagSummary.find("HLE(") != std::string::npos);
+    assert(diagSummary.find("GPU[") != std::string::npos);
+
+
+    // 21. 32-bit W-register arithmetic and logic (ADDW, SUBW, ANDW, ORRW)
+    const uint64_t w32ProgAddr = 0x1000F200ULL;
+    std::vector<uint8_t> w32Prog;
+    // X0 = 0x12, X1 = 0x0A
+    pushWordLe(w32Prog, 0xD2800240U); // MOVZ X0, #0x12 (18)
+    pushWordLe(w32Prog, 0xD2800141U); // MOVZ X1, #0x0A (10)
+    // ADD W2, W0, W1 -> sf=0,op=0,S=0,01011,shift=00,0,Rm=1,imm6=0,Rn=0,Rd=2 = 0x0B010002 (28)
+    pushWordLe(w32Prog, 0x0B010002U);
+    // SUB W3, W2, W1 -> sf=0,op=1,S=0,01011,shift=00,0,Rm=1,imm6=0,Rn=2,Rd=3 = 0x4B010043 (18)
+    pushWordLe(w32Prog, 0x4B010043U);
+    // ORR W4, W0, W1 -> sf=0,opc=01,01010,shift=00,N=0,Rm=1,imm6=0,Rn=0,Rd=4 = 0x2A010004 (0x12 | 0x0A = 0x1A = 26)
+    pushWordLe(w32Prog, 0x2A010004U);
+    // AND W5, W4, W1 -> sf=0,opc=00,01010,shift=00,N=0,Rm=1,imm6=0,Rn=4,Rd=5 = 0x0A010085 (0x1A & 0x0A = 0x0A = 10)
+    pushWordLe(w32Prog, 0x0A010085U);
+    // SVC #0x18 (exit)
+    pushWordLe(w32Prog, 0xD4000301U);
+    assert(mem.writeBytes(w32ProgAddr, w32Prog));
+
+    cpu.reset(w32ProgAddr, 0x1000F800ULL);
+    EmulatorLoopResult w32Res = emuLoop.run(cpu, mem, 16ULL, 1ULL);
+    assert(w32Res.stopReason == EmulatorStopReason::ExitedByGuest);
+    assert(cpu.getX(2) == 28ULL);
+    assert(cpu.getX(3) == 18ULL);
+    assert(cpu.getX(4) == 0x1AULL);
+    assert(cpu.getX(5) == 0x0AULL);
+
+
+    // 22. PC-relative addressing (ADR and ADRP)
+    const uint64_t adrProgAddr = 0x1000F300ULL;
+    std::vector<uint8_t> adrProg;
+    // ADR X0, #12 (imm21 = 12 -> immlo = 0, immhi = 3): 0x10000000 | (3 << 5) | 0 = 0x10000060
+    pushWordLe(adrProg, 0x10000060U);
+    // ADRP X1, #1 page (imm21 = 1 -> immlo = 1, immhi = 0): 0x80000000 | (1 << 29) | 0x10000000 | 1 = 0xB0000001
+    pushWordLe(adrProg, 0xB0000001U);
+    // SVC #0x18 (exit)
+    pushWordLe(adrProg, 0xD4000301U);
+    assert(mem.writeBytes(adrProgAddr, adrProg));
+
+    cpu.reset(adrProgAddr, 0x1000F800ULL);
+    EmulatorLoopResult adrRes = emuLoop.run(cpu, mem, 16ULL, 1ULL);
+    assert(adrRes.stopReason == EmulatorStopReason::ExitedByGuest);
+    assert(cpu.getX(0) == adrProgAddr + 12ULL);
+    assert(cpu.getX(1) == ((adrProgAddr & ~0xFFFULL) + 0x1000ULL));
+
+    std::cout << "volt_nx_test OK | " << timer.summary() << "\n";
+    return 0;
+}

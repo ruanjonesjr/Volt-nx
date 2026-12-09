@@ -1,0 +1,169 @@
+package com.voltnx;
+
+import android.app.Activity;
+import android.content.Intent;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.net.Uri;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.SurfaceHolder;
+import android.view.SurfaceView;
+import android.view.View;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+public class MainActivity extends Activity {
+    private static final int PICK_ROM_CODE = 2001;
+
+    static {
+        try {
+            System.loadLibrary("volt_nx");
+        } catch (UnsatisfiedLinkError ignored) {
+        }
+    }
+
+    public native long nativeAdvanceTicks(long frames);
+    public native String nativeGetStatus(long buttons);
+
+    private final Handler uiHandler = new Handler(Looper.getMainLooper());
+    private SurfaceView surfaceView;
+    private TextView logView;
+    private volatile boolean running = false;
+    private String selectedRom = "Nenhuma ROM selecionada";
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(Color.parseColor("#121212"));
+        root.setPadding(24, 24, 24, 24);
+
+        TextView title = new TextView(this);
+        title.setText("VOLT-NX Android");
+        title.setTextColor(Color.WHITE);
+        title.setTextSize(20f);
+        root.addView(title);
+
+        surfaceView = new SurfaceView(this);
+        LinearLayout.LayoutParams surfLp = new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, 300
+        );
+        surfLp.setMargins(0, 16, 0, 16);
+        surfaceView.setLayoutParams(surfLp);
+        surfaceView.getHolder().addCallback(new SurfaceHolder.Callback() {
+            @Override
+            public void surfaceCreated(SurfaceHolder holder) {
+                renderSurface(holder, "Pronto");
+            }
+
+            @Override
+            public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
+                renderSurface(holder, "Superficie " + width + "x" + height);
+            }
+
+            @Override
+            public void surfaceDestroyed(SurfaceHolder holder) {
+            }
+        });
+        root.addView(surfaceView);
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+
+        Button pickBtn = new Button(this);
+        pickBtn.setText("Escolher ROM");
+        pickBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                i.addCategory(Intent.CATEGORY_OPENABLE);
+                i.setType("*/*");
+                startActivityForResult(i, PICK_ROM_CODE);
+            }
+        });
+        row.addView(pickBtn);
+
+        Button stepBtn = new Button(this);
+        stepBtn.setText("Rodar 60 Frames");
+        stepBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                runFramesAsync(60L);
+            }
+        });
+        row.addView(stepBtn);
+
+        root.addView(row);
+
+        ScrollView scroll = new ScrollView(this);
+        logView = new TextView(this);
+        logView.setTextColor(Color.parseColor("#E0E0E0"));
+        logView.setPadding(0, 16, 0, 0);
+        logView.setText("Aguardando acao...\n" + selectedRom);
+        scroll.addView(logView);
+        root.addView(scroll);
+
+        setContentView(root);
+    }
+
+    private void renderSurface(SurfaceHolder holder, String msg) {
+        if (holder == null) return;
+        Canvas c = null;
+        try {
+            c = holder.lockCanvas();
+            if (c == null) return;
+            c.drawColor(Color.parseColor("#1E2430"));
+            Paint p = new Paint();
+            p.setColor(Color.WHITE);
+            p.setTextSize(28f);
+            p.setAntiAlias(true);
+            c.drawText("VOLT-NX | " + msg, 24f, 64f, p);
+        } finally {
+            if (c != null) holder.unlockCanvasAndPost(c);
+        }
+    }
+
+    private void runFramesAsync(final long frames) {
+        if (running) return;
+        running = true;
+        renderSurface(surfaceView.getHolder(), "Executando " + frames + "f");
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                String status;
+                try {
+                    nativeAdvanceTicks(frames);
+                    status = nativeGetStatus(1L);
+                } catch (Throwable t) {
+                    status = "JNI indisponivel neste build: " + t.getMessage();
+                }
+                final String finalStatus = status;
+                uiHandler.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        running = false;
+                        renderSurface(surfaceView.getHolder(), "Concluido");
+                        logView.setText("ROM: " + selectedRom + "\n" + finalStatus);
+                    }
+                });
+            }
+        }, "volt-nx-worker").start();
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == PICK_ROM_CODE && resultCode == RESULT_OK && data != null && data.getData() != null) {
+            Uri uri = data.getData();
+            selectedRom = uri.toString();
+            logView.setText("ROM selecionada:\n" + selectedRom);
+        }
+    }
+}

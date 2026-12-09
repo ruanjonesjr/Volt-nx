@@ -1,0 +1,207 @@
+#include "rom_loader.h"
+#include "logger.h"
+#include "memory.h"
+#include <algorithm>
+#include <cstring>
+#include <fstream>
+#include <iomanip>
+#include <sstream>
+
+namespace {
+uint32_t readLe32(const uint8_t* p) {
+    return static_cast<uint32_t>(p[0]) |
+           (static_cast<uint32_t>(p[1]) << 8) |
+           (static_cast<uint32_t>(p[2]) << 16) |
+           (static_cast<uint32_t>(p[3]) << 24);
+}
+
+uint64_t readLe64(const uint8_t* p) {
+    return static_cast<uint64_t>(readLe32(p)) |
+           (static_cast<uint64_t>(readLe32(p + 4)) << 32);
+}
+
+std::string sanitizeAsciiTitle(const uint8_t* data, size_t maxLen) {
+    std::string out;
+    for (size_t i = 0; i < maxLen && out.size() < 48; ++i) {
+        uint8_t c = data[i];
+        if (c == 0) break;
+        if (c >= 32 && c <= 126) {
+            out.push_back(static_cast<char>(c));
+        }
+    }
+    return out;
+}
+} // namespace
+
+std::string formatSizeHuman(uint64_t bytes) {
+    std::ostringstream oss;
+    if (bytes >= 1024ULL * 1024ULL * 1024ULL) {
+        oss << std::fixed << std::setprecision(2)
+            << (static_cast<double>(bytes) / (1024.0 * 1024.0 * 1024.0)) << " GB";
+    } else if (bytes >= 1024ULL * 1024ULL) {
+        oss << std::fixed << std::setprecision(1)
+            << (static_cast<double>(bytes) / (1024.0 * 1024.0)) << " MB";
+    } else if (bytes >= 1024ULL) {
+        oss << (bytes / 1024ULL) << " KB";
+    } else {
+        oss << bytes << " B";
+    }
+    return oss.str();
+}
+
+RomInfo inspectRomFile(const std::string& path) {
+    RomInfo info;
+    info.path = path;
+
+    std::ifstream f(path, std::ios::binary | std::ios::ate);
+    if (!f.is_open()) {
+        return info;
+    }
+
+    std::streamsize sz = f.tellg();
+    if (sz < 0) {
+        return info;
+    }
+
+    info.ok = true;
+    info.sizeBytes = static_cast<uint64_t>(sz);
+    info.format = "Binario/Raw";
+
+    f.seekg(0, std::ios::beg);
+    uint8_t hdr[16]{};
+    if (info.sizeBytes >= 16) {
+        f.read(reinterpret_cast<char*>(hdr), 16);
+    }
+
+    if (info.sizeBytes >= 16 && std::memcmp(hdr, "PFS0", 4) == 0) {
+        info.format = "PFS0/NSP";
+        uint32_t fileCount = readLe32(hdr + 4);
+        uint32_t strTableSize = readLe32(hdr + 8);
+        uint64_t tableStart = 16ULL;
+        uint64_t entrySize = 24ULL;
+        uint64_t totalTableBytes = static_cast<uint64_t>(fileCount) * entrySize + strTableSize;
+        uint64_t dataBase = 16ULL + totalTableBytes;
+
+        if (fileCount > 0 && fileCount <= 256 && dataBase <= info.sizeBytes) {
+            std::vector<uint8_t> tableBuf(static_cast<size_t>(totalTableBytes));
+            f.seekg(static_cast<std::streamoff>(tableStart), std::ios::beg);
+            if (f.read(reinterpret_cast<char*>(tableBuf.data()), static_cast<std::streamsize>(totalTableBytes))) {
+                const char* strBase = reinterpret_cast<const char*>(tableBuf.data() + static_cast<size_t>(fileCount) * entrySize);
+                for (uint32_t i = 0; i < fileCount; ++i) {
+                    const uint8_t* e = tableBuf.data() + static_cast<size_t>(i) * entrySize;
+                    uint64_t relOff = readLe64(e);
+                    uint64_t fSize = readLe64(e + 8);
+                    uint32_t nameOff = readLe32(e + 16);
+
+                    std::string name;
+                    if (nameOff < strTableSize) {
+                        name = std::string(strBase + nameOff);
+                    }
+                    if (name.empty()) {
+                        name = "entry_" + std::to_string(i);
+                    }
+
+                    Pfs0Entry pe;
+                    pe.name = name;
+                    pe.offset = dataBase + relOff;
+                    pe.size = fSize;
+                    info.pfs0Entries.push_back(pe);
+
+                    if (name == "control.nacp" && fSize >= 0x3020 && pe.offset + 0x3020 <= info.sizeBytes) {
+                        uint8_t nacpChunk[0x100]{};
+                        f.seekg(static_cast<std::streamoff>(pe.offset + 0x3000), std::ios::beg);
+                        if (f.read(reinterpret_cast<char*>(nacpChunk), sizeof(nacpChunk))) {
+                            info.titleName = sanitizeAsciiTitle(nacpChunk, sizeof(nacpChunk));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    return info;
+}
+
+std::string summarizePfs0Entries(const RomInfo& rom) {
+    if (rom.pfs0Entries.empty()) return "nenhuma";
+    std::ostringstream oss;
+    size_t limit = std::min<size_t>(rom.pfs0Entries.size(), 5);
+    for (size_t i = 0; i < limit; ++i) {
+        if (i > 0) oss << ", ";
+        oss << rom.pfs0Entries[i].name << " (" << formatSizeHuman(rom.pfs0Entries[i].size) << ")";
+    }
+    if (rom.pfs0Entries.size() > limit) {
+        oss << ", +" << (rom.pfs0Entries.size() - limit) << " mais";
+    }
+    return oss.str();
+}
+
+bool loadPfs0EntryToMemory(
+    const std::string& path,
+    const RomInfo& rom,
+    size_t entryIndex,
+    Memory& mem,
+    uint64_t dstAddr,
+    size_t* outLoadedBytes) {
+    if (outLoadedBytes) *outLoadedBytes = 0;
+    if (!rom.ok || entryIndex >= rom.pfs0Entries.size()) return false;
+
+    const Pfs0Entry& e = rom.pfs0Entries[entryIndex];
+    if (e.size == 0 || e.offset + e.size > rom.sizeBytes) return false;
+    if (!mem.inBounds(dstAddr, static_cast<size_t>(std::min<uint64_t>(e.size, mem.size())))) return false;
+
+    size_t toRead = static_cast<size_t>(std::min<uint64_t>(e.size, mem.size() - static_cast<size_t>(dstAddr)));
+    std::ifstream f(path, std::ios::binary);
+    if (!f.is_open()) return false;
+
+    f.seekg(static_cast<std::streamoff>(e.offset), std::ios::beg);
+    std::vector<uint8_t> buf(toRead);
+    if (!f.read(reinterpret_cast<char*>(buf.data()), static_cast<std::streamsize>(toRead))) {
+        return false;
+    }
+
+    if (!mem.writeBytes(dstAddr, buf.data(), toRead)) {
+        return false;
+    }
+    if (outLoadedBytes) *outLoadedBytes = toRead;
+    return true;
+}
+
+bool loadMainExecutable(
+    const std::string& path,
+    const RomInfo& rom,
+    Memory& mem,
+    uint64_t dstAddr,
+    std::string* outEntryName,
+    size_t* outLoadedBytes) {
+    if (outEntryName) outEntryName->clear();
+    if (outLoadedBytes) *outLoadedBytes = 0;
+    if (!rom.ok || rom.pfs0Entries.empty()) return false;
+
+    size_t chosen = 0;
+    for (size_t i = 0; i < rom.pfs0Entries.size(); ++i) {
+        const std::string& n = rom.pfs0Entries[i].name;
+        if (n == "main" || n == "rtld" || n.find(".nso") != std::string::npos || n.find(".nro") != std::string::npos) {
+            chosen = i;
+            break;
+        }
+    }
+
+    size_t bytes = 0;
+    if (!loadPfs0EntryToMemory(path, rom, chosen, mem, dstAddr, &bytes)) {
+        return false;
+    }
+    if (outEntryName) *outEntryName = rom.pfs0Entries[chosen].name;
+    if (outLoadedBytes) *outLoadedBytes = bytes;
+    return true;
+}
+
+bool loadMainExecutable(
+    const std::string& path,
+    Memory& mem,
+    uint64_t dstAddr,
+    std::string* outEntryName,
+    size_t* outLoadedBytes) {
+    RomInfo rom = inspectRomFile(path);
+    return loadMainExecutable(path, rom, mem, dstAddr, outEntryName, outLoadedBytes);
+}

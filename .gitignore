@@ -1,0 +1,7 @@
+.gradle/
+.cxx/
+build/
+app/build/
+build_test/
+build_cli/
+local.properties

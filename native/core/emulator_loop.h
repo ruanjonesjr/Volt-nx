@@ -1,0 +1,36 @@
+#pragma once
+#include <cstdint>
+#include "aarch64_runner.h"
+#include "svc_dispatcher.h"
+
+class CpuContext;
+class Memory;
+class SystemTimer;
+
+enum class EmulatorStopReason {
+    BudgetExhausted,
+    ExitedByGuest,
+    UnhandledSvc,
+    InvalidInstruction,
+    MemoryFault
+};
+
+struct EmulatorLoopResult {
+    EmulatorStopReason stopReason = EmulatorStopReason::BudgetExhausted;
+    uint64_t totalSteps = 0ULL;
+    uint64_t svcCount = 0ULL;
+    uint16_t lastSvcImm = 0U;
+    uint32_t lastSvcResult = 0U;
+};
+
+class EmulatorLoop {
+public:
+    EmulatorLoop(Aarch64Runner& runner, SvcDispatcher& svc, SystemTimer* timer = nullptr);
+
+    EmulatorLoopResult run(CpuContext& cpu, Memory& mem, uint64_t maxSteps, uint64_t ticksPerStep = 0ULL);
+
+private:
+    Aarch64Runner& runner_;
+    SvcDispatcher& svc_;
+    SystemTimer* timer_ = nullptr;
+};

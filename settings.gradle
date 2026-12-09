@@ -1,0 +1,2 @@
+rootProject.name = 'VOLT-NX'
+include ':app'

@@ -1,0 +1,261 @@
+#include "svc_dispatcher.h"
+#include "cpu_context.h"
+#include "gpu_cmd_parser.h"
+#include "gpu_cmd_queue.h"
+#include "gpu_state.h"
+#include "hid_input.h"
+#include "memory.h"
+#include "nso_loader.h"
+#include "service_manager.h"
+#include "system_timer.h"
+#include "vfs_archive.h"
+#include <algorithm>
+#include <string>
+#include <vector>
+
+namespace {
+constexpr uint32_t SVC_RESULT_OK        = 0U;
+constexpr uint32_t SVC_RESULT_NOT_FOUND = 0xE01U;
+constexpr uint32_t SVC_RESULT_MEM_FAULT = 0xE02U;
+constexpr uint32_t SVC_RESULT_UNHANDLED = 0xE03U;
+constexpr uint32_t SVC_RESULT_GPU_ERR   = 0xE04U;
+constexpr uint32_t SVC_RESULT_VFS_ERR   = 0xE05U;
+constexpr uint32_t SVC_RESULT_TMR_ERR   = 0xE06U;
+
+uint64_t packStick(int32_t x, int32_t y) {
+    uint32_t ux = static_cast<uint32_t>(x);
+    uint32_t uy = static_cast<uint32_t>(y);
+    return (static_cast<uint64_t>(uy) << 32) | static_cast<uint64_t>(ux);
+}
+
+bool readGuestCString(const Memory& mem, uint64_t addr, size_t maxLen, std::string& out) {
+    if (maxLen == 0U) return false;
+    std::vector<uint8_t> raw;
+    if (!mem.readBytes(addr, maxLen, raw)) return false;
+    out.clear();
+    out.reserve(raw.size());
+    for (uint8_t ch : raw) {
+        if (ch == 0U) break;
+        out.push_back(static_cast<char>(ch));
+    }
+    return !out.empty();
+}
+} // namespace
+
+SvcDispatcher::SvcDispatcher(ServiceManager& services,
+                             HidInput& hid,
+                             Memory& mem,
+                             SystemTimer* timer,
+                             GpuCmdQueue* gpuQueue,
+                             GpuState* gpuState,
+                             const VfsArchive* vfs)
+    : services_(services),
+      hid_(hid),
+      mem_(mem),
+      timer_(timer),
+      gpuQueue_(gpuQueue),
+      gpuState_(gpuState),
+      vfs_(vfs) {}
+
+SvcDispatchOutcome SvcDispatcher::dispatch(uint16_t svcImm, CpuContext& cpu) const {
+    SvcDispatchOutcome out{};
+
+    switch (svcImm) {
+        case SVC_QUERY_SERVICE_PORT: {
+            uint64_t nameAddr = cpu.getX(0);
+            size_t maxLen = static_cast<size_t>(std::min<uint64_t>(cpu.getX(1), 128ULL));
+            std::string name;
+            if (!readGuestCString(mem_, nameAddr, maxLen, name)) {
+                cpu.setX(0, SVC_RESULT_MEM_FAULT);
+                cpu.setX(1, 0ULL);
+                out.handled = true;
+                out.resultCode = SVC_RESULT_MEM_FAULT;
+                return out;
+            }
+
+            uint32_t port = services_.getPort(name);
+            if (port == 0U) {
+                cpu.setX(0, SVC_RESULT_NOT_FOUND);
+                cpu.setX(1, 0ULL);
+                out.handled = true;
+                out.resultCode = SVC_RESULT_NOT_FOUND;
+                return out;
+            }
+
+            cpu.setX(0, SVC_RESULT_OK);
+            cpu.setX(1, static_cast<uint64_t>(port));
+            out.handled = true;
+            out.resultCode = SVC_RESULT_OK;
+            return out;
+        }
+
+        case SVC_GET_HID_STATE: {
+            AnalogStick l = hid_.leftStick();
+            cpu.setX(0, SVC_RESULT_OK);
+            cpu.setX(1, hid_.buttons());
+            cpu.setX(2, packStick(l.x, l.y));
+            out.handled = true;
+            out.resultCode = SVC_RESULT_OK;
+            return out;
+        }
+
+        case SVC_SET_HID_BUTTONS: {
+            hid_.setButtons(cpu.getX(0));
+            cpu.setX(0, SVC_RESULT_OK);
+            out.handled = true;
+            out.resultCode = SVC_RESULT_OK;
+            return out;
+        }
+
+        case SVC_GET_SYSTEM_TICK: {
+            uint64_t ticks = timer_ ? timer_->ticks() : 0ULL;
+            cpu.setX(0, SVC_RESULT_OK);
+            cpu.setX(1, ticks);
+            out.handled = true;
+            out.resultCode = SVC_RESULT_OK;
+            return out;
+        }
+
+        case SVC_SUBMIT_GPU_PUSHBUFFER: {
+            uint64_t pbAddr = cpu.getX(0);
+            uint64_t pbSize = cpu.getX(1);
+
+            if (gpuQueue_ == nullptr || gpuState_ == nullptr || pbSize == 0ULL) {
+                cpu.setX(0, SVC_RESULT_GPU_ERR);
+                cpu.setX(1, 0ULL);
+                out.handled = true;
+                out.resultCode = SVC_RESULT_GPU_ERR;
+                return out;
+            }
+
+            gpuQueue_->submit(pbAddr, pbSize);
+            GpuSubmission sub{};
+            if (!gpuQueue_->pop(sub) || !processGpuPushbuffer(mem_, sub.addr, sub.sizeBytes, *gpuState_)) {
+                cpu.setX(0, SVC_RESULT_GPU_ERR);
+                cpu.setX(1, 0ULL);
+                out.handled = true;
+                out.resultCode = SVC_RESULT_GPU_ERR;
+                return out;
+            }
+
+            cpu.setX(0, SVC_RESULT_OK);
+            cpu.setX(1, static_cast<uint64_t>(sub.fenceId));
+            out.handled = true;
+            out.resultCode = SVC_RESULT_OK;
+            return out;
+        }
+
+        case SVC_VFS_READ_FILE: {
+            uint64_t pathAddr = cpu.getX(0);
+            size_t maxLen = static_cast<size_t>(std::min<uint64_t>(cpu.getX(1), 128ULL));
+            uint64_t dstAddr = cpu.getX(2);
+
+            std::string path;
+            if (vfs_ == nullptr || !readGuestCString(mem_, pathAddr, maxLen, path)) {
+                cpu.setX(0, SVC_RESULT_VFS_ERR);
+                cpu.setX(1, 0ULL);
+                out.handled = true;
+                out.resultCode = SVC_RESULT_VFS_ERR;
+                return out;
+            }
+
+            std::vector<uint8_t> data;
+            if (!vfs_->readFile(path, data) || !mem_.writeBytes(dstAddr, data)) {
+                cpu.setX(0, SVC_RESULT_VFS_ERR);
+                cpu.setX(1, 0ULL);
+                out.handled = true;
+                out.resultCode = SVC_RESULT_VFS_ERR;
+                return out;
+            }
+
+            cpu.setX(0, SVC_RESULT_OK);
+            cpu.setX(1, static_cast<uint64_t>(data.size()));
+            out.handled = true;
+            out.resultCode = SVC_RESULT_OK;
+            return out;
+        }
+
+        case SVC_MAP_NSO_FROM_VFS: {
+            uint64_t pathAddr = cpu.getX(0);
+            size_t maxLen = static_cast<size_t>(std::min<uint64_t>(cpu.getX(1), 128ULL));
+            uint64_t baseAddr = cpu.getX(2);
+
+            std::string path;
+            std::vector<uint8_t> nsoBytes;
+            if (vfs_ == nullptr || !readGuestCString(mem_, pathAddr, maxLen, path) || !vfs_->readFile(path, nsoBytes)) {
+                cpu.setX(0, SVC_RESULT_VFS_ERR);
+                out.handled = true;
+                out.resultCode = SVC_RESULT_VFS_ERR;
+                return out;
+            }
+
+            if (!NsoLoader::mapIntoMemory(nsoBytes, baseAddr, mem_, nullptr)) {
+                cpu.setX(0, SVC_RESULT_MEM_FAULT);
+                out.handled = true;
+                out.resultCode = SVC_RESULT_MEM_FAULT;
+                return out;
+            }
+
+            cpu.setX(0, SVC_RESULT_OK);
+            out.handled = true;
+            out.resultCode = SVC_RESULT_OK;
+            return out;
+        }
+
+        case SVC_ADVANCE_FRAMES: {
+            uint64_t frames = cpu.getX(0);
+            uint64_t fps = cpu.getX(1);
+            if (timer_ == nullptr || fps == 0ULL) {
+                cpu.setX(0, SVC_RESULT_TMR_ERR);
+                cpu.setX(1, 0ULL);
+                out.handled = true;
+                out.resultCode = SVC_RESULT_TMR_ERR;
+                return out;
+            }
+
+            uint64_t total = timer_->advanceFrames(frames, fps);
+            cpu.setX(0, SVC_RESULT_OK);
+            cpu.setX(1, total);
+            out.handled = true;
+            out.resultCode = SVC_RESULT_OK;
+            return out;
+        }
+
+        case SVC_VFS_EXISTS: {
+            uint64_t pathAddr = cpu.getX(0);
+            size_t maxLen = static_cast<size_t>(std::min<uint64_t>(cpu.getX(1), 128ULL));
+
+            std::string path;
+            if (vfs_ == nullptr || !readGuestCString(mem_, pathAddr, maxLen, path)) {
+                cpu.setX(0, SVC_RESULT_VFS_ERR);
+                cpu.setX(1, 0ULL);
+                out.handled = true;
+                out.resultCode = SVC_RESULT_VFS_ERR;
+                return out;
+            }
+
+            uint64_t existsFlag = vfs_->exists(path) ? 1ULL : 0ULL;
+            cpu.setX(0, SVC_RESULT_OK);
+            cpu.setX(1, existsFlag);
+            out.handled = true;
+            out.resultCode = SVC_RESULT_OK;
+            return out;
+        }
+
+        case SVC_EXIT_THREAD: {
+            cpu.setX(0, SVC_RESULT_OK);
+            out.handled = true;
+            out.shouldStop = true;
+            out.resultCode = SVC_RESULT_OK;
+            return out;
+        }
+
+        default: {
+            cpu.setX(0, SVC_RESULT_UNHANDLED);
+            out.handled = false;
+            out.shouldStop = true;
+            out.resultCode = SVC_RESULT_UNHANDLED;
+            return out;
+        }
+    }
+}
