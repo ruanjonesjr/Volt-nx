@@ -1,9 +1,7 @@
 #include <jni.h>
 #include <cstdint>
 #include <cstdio>
-#include <memory>
 #include <string>
-#include <vector>
 
 #include "aarch64_runner.h"
 #include "cpu_context.h"
@@ -28,7 +26,6 @@ GpuState g_gpuState;
 VfsArchive g_vfs;
 Aarch64Runner g_runner;
 uint64_t g_buttons = 0ULL;
-std::string g_lastRomPath;
 
 constexpr uint64_t kRomLoadBaseAddr = 0x00100000ULL;
 constexpr uint64_t kDefaultStackAddr = 0x00800000ULL;
@@ -80,7 +77,6 @@ Java_com_voltnx_MainActivity_nativeRunRom(JNIEnv* env, jobject /*thiz*/, jstring
         return env->NewStringUTF(msg.c_str());
     }
 
-    g_lastRomPath = romPath;
     RomInfo rom = inspectRomFile(romPath);
     if (!rom.ok) {
         std::string msg = "ERRO: Falha ao abrir/inspecionar ROM em " + romPath + " | " + g_timer.summary();
