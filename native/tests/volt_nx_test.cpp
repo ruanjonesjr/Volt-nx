@@ -211,6 +211,26 @@ int main() {
     assert(cpu.getX(1) == 77ULL);
 
 
+    // 11a. STP pre-index and LDP post-index preserve register pairs and restore SP.
+    {
+        const uint64_t pairAddr = 0x1000E480ULL;
+        std::vector<uint8_t> pairCode;
+        pushWordLe(pairCode, 0xA9BF7BFD); // STP X29, X30, [SP, #-16]!
+        pushWordLe(pairCode, 0xD280001D); // MOVZ X29, #0
+        pushWordLe(pairCode, 0xA8C17BFD); // LDP X29, X30, [SP], #16
+        pushWordLe(pairCode, 0xD4000301); // SVC exit
+        assert(mem.writeBytes(pairAddr, pairCode));
+        cpu.reset(pairAddr, 0x1000F000ULL);
+        cpu.setSp(0x1000F000ULL);
+        cpu.setX(29, 0x1122334455667788ULL);
+        cpu.setX(30, 0x8877665544332211ULL);
+        EmulatorLoopResult pairRes = emuLoop.run(cpu, mem, 16ULL, 1ULL);
+        assert(pairRes.stopReason == EmulatorStopReason::ExitedByGuest);
+        assert(cpu.getX(29) == 0x1122334455667788ULL);
+        assert(cpu.getX(30) == 0x8877665544332211ULL);
+        assert(cpu.getSp() == 0x1000F000ULL);
+    }
+
     // 11b. CBZ and TBNZ branch execution.
     {
         const uint64_t branchAddr = 0x1000E500ULL;

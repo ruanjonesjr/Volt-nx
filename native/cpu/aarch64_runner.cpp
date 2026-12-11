@@ -231,6 +231,61 @@ Aarch64RunResult Aarch64Runner::stepOnce(CpuContext& cpu, Memory& mem) {
         return res;
     }
 
+    // LDP / STP (64-bit integer pair): offset, pre-index and post-index.
+    if ((insn & 0x3A000000U) == 0x28000000U &&
+        ((insn >> 26) & 1U) == 0U && ((insn >> 30) & 0x3U) == 0x2U) {
+        const bool isLoad = ((insn >> 22) & 1U) != 0U;
+        const unsigned addressingMode = (insn >> 23) & 0x3U;
+        if (addressingMode == 0U) {
+            res.stopReason = Aarch64StopReason::InvalidInstruction;
+            return res;
+        }
+
+        const uint64_t imm7 = (insn >> 15) & 0x7FU;
+        const int64_t byteOffset = signExtend64(imm7, 7U) * 8LL;
+        const size_t rt = static_cast<size_t>(insn & 0x1FU);
+        const size_t rt2 = static_cast<size_t>((insn >> 10) & 0x1FU);
+        const size_t rn = static_cast<size_t>((insn >> 5) & 0x1FU);
+        const uint64_t base = rn == 31U ? cpu.getSp() : cpu.getX(rn);
+        const uint64_t address = addressingMode == 3U
+            ? static_cast<uint64_t>(static_cast<int64_t>(base) + byteOffset)
+            : base + (addressingMode == 2U ? static_cast<uint64_t>(byteOffset) : 0ULL);
+
+        if (isLoad) {
+            uint8_t pair[16]{};
+            if (mem.readBytes(address, pair, sizeof(pair)) != sizeof(pair)) {
+                res.stopReason = Aarch64StopReason::MemoryFault;
+                return res;
+            }
+            const uint64_t first = readU64Le(std::vector<uint8_t>(pair, pair + 8));
+            const uint64_t second = readU64Le(std::vector<uint8_t>(pair + 8, pair + 16));
+            cpu.setX(rt, first);
+            cpu.setX(rt2, second);
+        } else {
+            const uint64_t first = rt == 31U ? 0ULL : cpu.getX(rt);
+            const uint64_t second = rt2 == 31U ? 0ULL : cpu.getX(rt2);
+            uint8_t pair[16]{};
+            for (unsigned i = 0; i < 8U; ++i) {
+                pair[i] = static_cast<uint8_t>(first >> (i * 8U));
+                pair[i + 8U] = static_cast<uint8_t>(second >> (i * 8U));
+            }
+            if (mem.writeBytes(address, pair, sizeof(pair)) != sizeof(pair)) {
+                res.stopReason = Aarch64StopReason::MemoryFault;
+                return res;
+            }
+        }
+
+        if (addressingMode == 1U || addressingMode == 3U) {
+            const uint64_t updatedBase = static_cast<uint64_t>(static_cast<int64_t>(base) + byteOffset);
+            if (rn == 31U) cpu.setSp(updatedBase);
+            else cpu.setX(rn, updatedBase);
+        }
+        cpu.recordInstruction();
+        cpu.advancePc(4ULL);
+        res.stepsExecuted = 1ULL;
+        return res;
+    }
+
     // CBZ / CBNZ: compare Wt/Xt with zero and branch on the result.
     if ((insn & 0x7E000000U) == 0x34000000U) {
         const bool is64 = ((insn >> 31) & 1U) != 0U;
