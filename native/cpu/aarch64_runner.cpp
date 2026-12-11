@@ -1333,19 +1333,3 @@ Aarch64RunResult Aarch64Runner::run(CpuContext& cpu, Memory& mem, uint64_t maxSt
     return res;
 }
 
-Aarch64RunResult Aarch64Runner::run(CpuContext& cpu, Memory& mem, uint64_t maxSteps) {
-    Aarch64RunResult total{};
-    for (uint64_t i = 0; i < maxSteps; ++i) {
-        Aarch64RunResult step = stepOnce(cpu, mem);
-        total.stepsExecuted += step.stepsExecuted;
-        total.lastInstruction = step.lastInstruction;
-        total.lastSvcImm = step.lastSvcImm;
-        total.stopReason = step.stopReason;
-
-        if (step.stopReason != Aarch64StopReason::None) {
-            return total;
-        }
-    }
-    total.stopReason = Aarch64StopReason::StepBudgetReached;
-    return total;
-}
