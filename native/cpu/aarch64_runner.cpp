@@ -680,6 +680,83 @@ Aarch64RunResult Aarch64Runner::stepOnce(CpuContext& cpu, Memory& mem) {
         return res;
     }
 
+    // Load/store register (unscaled immediate, signed imm9, offset mode).
+    // Covers LDUR/STUR and the sign-extending LDURSB/LDURSH/LDURSW forms.
+    {
+        const uint32_t key = insn & 0xFFE00C00U;
+        const unsigned sizeCode = (insn >> 30) & 0x3U;
+        const unsigned opc = (insn >> 22) & 0x3U;
+        unsigned accessBytes = 0U;
+        bool isLoad = false;
+        bool signExtend = false;
+        unsigned destinationBits = 64U;
+        const uint32_t baseKey = sizeCode == 0U ? 0x38000000U
+            : sizeCode == 1U ? 0x78000000U
+            : sizeCode == 2U ? 0xB8000000U : 0xF8000000U;
+        if (key == baseKey || key == (baseKey | 0x00400000U) ||
+            (sizeCode < 3U && (key == (baseKey | 0x00800000U) ||
+                               key == (baseKey | 0x00C00000U)))) {
+            accessBytes = 1U << sizeCode;
+            if (opc == 0U) {
+                if (key != baseKey) accessBytes = 0U;
+                else isLoad = false;
+            } else if (opc == 1U) {
+                if (key != (baseKey | 0x00400000U)) accessBytes = 0U;
+                else isLoad = true;
+            } else if (sizeCode < 3U) {
+                const uint32_t signedXKey = baseKey | 0x00800000U;
+                const uint32_t signedWKey = baseKey | 0x00C00000U;
+                if (key != signedXKey && key != signedWKey) accessBytes = 0U;
+                else {
+                    isLoad = true;
+                    signExtend = true;
+                    destinationBits = key == signedXKey ? 64U : 32U;
+                }
+            } else accessBytes = 0U;
+        }
+        if (accessBytes != 0U) {
+            const size_t rn = static_cast<size_t>((insn >> 5) & 0x1FU);
+            const size_t rt = static_cast<size_t>(insn & 0x1FU);
+            const uint64_t base = rn == 31U ? cpu.getSp() : cpu.getX(rn);
+            const int64_t offset = signExtend64((insn >> 12) & 0x1FFU, 9U);
+            uint64_t address = base;
+            if (offset >= 0) {
+                const uint64_t amount = static_cast<uint64_t>(offset);
+                if (base > UINT64_MAX - amount) { res.stopReason = Aarch64StopReason::MemoryFault; return res; }
+                address = base + amount;
+            } else {
+                const uint64_t amount = static_cast<uint64_t>(-offset);
+                if (base < amount) { res.stopReason = Aarch64StopReason::MemoryFault; return res; }
+                address = base - amount;
+            }
+            uint8_t bytes[8]{};
+            if (isLoad) {
+                if (mem.readBytes(address, bytes, accessBytes) != accessBytes) {
+                    res.stopReason = Aarch64StopReason::MemoryFault;
+                    return res;
+                }
+                uint64_t value = 0ULL;
+                for (unsigned i = 0; i < accessBytes; ++i)
+                    value |= static_cast<uint64_t>(bytes[i]) << (i * 8U);
+                if (signExtend) value = static_cast<uint64_t>(signExtend64(value, accessBytes * 8U));
+                if (destinationBits == 32U) value &= 0xFFFFFFFFULL;
+                cpu.setX(rt, value);
+            } else {
+                const uint64_t value = rt == 31U ? 0ULL : cpu.getX(rt);
+                for (unsigned i = 0; i < accessBytes; ++i)
+                    bytes[i] = static_cast<uint8_t>(value >> (i * 8U));
+                if (mem.writeBytes(address, bytes, accessBytes) != accessBytes) {
+                    res.stopReason = Aarch64StopReason::MemoryFault;
+                    return res;
+                }
+            }
+            cpu.recordInstruction();
+            cpu.advancePc(4ULL);
+            res.stepsExecuted = 1ULL;
+            return res;
+        }
+    }
+
     // Signed byte/halfword/word loads with unsigned-immediate addressing.
     // LDRSB/LDRSH support both Wt and Xt destinations; LDRSW targets Xt.
     {
