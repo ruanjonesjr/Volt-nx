@@ -21,7 +21,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 
 public class MainActivity extends Activity {
-    private static final int PICK_ROM_CODE = 2001;
+    private static final int PICK_ROM_CODE = 2001, PICK_FIRMWARE_CODE = 2002, PICK_KEYS_CODE = 2003;
     private static final long A=1L, B=2L, X=4L, Y=8L, L=64L, R=128L,
         ZL=256L, ZR=512L, PLUS=1024L, MINUS=2048L,
         LEFT=4096L, UP=8192L, RIGHT=16384L, DOWN=32768L;
@@ -40,6 +40,7 @@ public class MainActivity extends Activity {
     private SurfaceView screen;
     private TextView gameStatus;
     private TextView libraryStatus;
+    private TextView systemStatus;
     private String selectedName = "Nenhum jogo selecionado";
     private String romPath = "";
     private volatile boolean booting = false;
@@ -99,6 +100,28 @@ public class MainActivity extends Activity {
         libraryStatus = label("Selecione um arquivo NSP, XCI ou NRO.", 12, Color.GRAY);
         libraryStatus.setPadding(0, dp(18), 0, 0);
         page.addView(libraryStatus);
+
+        TextView systemTitle = label("Configuração do sistema", 20, Color.WHITE);
+        systemTitle.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        systemTitle.setPadding(0, dp(28), 0, dp(6));
+        page.addView(systemTitle);
+        page.addView(label("Importe arquivos extraídos do seu próprio console.", 12, Color.LTGRAY));
+
+        Button firmware = new Button(this);
+        firmware.setText("SELECIONAR FIRMWARE");
+        firmware.setOnClickListener(v -> chooseSystemFile(PICK_FIRMWARE_CODE));
+        page.addView(firmware, new LinearLayout.LayoutParams(-1, dp(50)));
+
+        Button keys = new Button(this);
+        keys.setText("IMPORTAR PROD.KEYS");
+        keys.setOnClickListener(v -> chooseSystemFile(PICK_KEYS_CODE));
+        LinearLayout.LayoutParams keysLp = new LinearLayout.LayoutParams(-1, dp(50));
+        keysLp.topMargin = dp(8);
+        page.addView(keys, keysLp);
+
+        systemStatus = label(getSystemFilesStatus(), 12, Color.LTGRAY);
+        systemStatus.setPadding(0, dp(10), 0, 0);
+        page.addView(systemStatus);
 
         root.addView(page, new FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
@@ -280,12 +303,55 @@ public class MainActivity extends Activity {
         startActivityForResult(i, PICK_ROM_CODE);
     }
 
+    private void chooseSystemFile(int code) {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        startActivityForResult(intent, code);
+    }
+
+    private String getSystemFilesStatus() {
+        File keys = new File(getFilesDir(), "system/keys/prod.keys");
+        String firmware = getPreferences(MODE_PRIVATE).getString("firmware_name", "");
+        return "prod.keys: " + (keys.isFile() ? "importado" : "não configurado")
+            + "\nFirmware: " + (firmware.isEmpty() ? "não configurado" : firmware);
+    }
+
+    private boolean copyPrivate(Uri uri, File destination) {
+        try {
+            File parent = destination.getParentFile();
+            if (parent != null && !parent.exists() && !parent.mkdirs()) return false;
+            try (InputStream in = getContentResolver().openInputStream(uri);
+                 OutputStream out = new FileOutputStream(destination, false)) {
+                if (in == null) return false;
+                byte[] buffer = new byte[65536];
+                int count;
+                while ((count = in.read(buffer)) != -1) out.write(buffer, 0, count);
+                out.flush();
+            }
+            return destination.isFile() && destination.length() > 0;
+        } catch (Exception e) { return false; }
+    }
+
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode != PICK_ROM_CODE || resultCode != RESULT_OK ||
-            data == null || data.getData() == null) return;
+        if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
         Uri uri = data.getData();
         String name = uri.getLastPathSegment();
+        if (requestCode == PICK_FIRMWARE_CODE || requestCode == PICK_KEYS_CODE) {
+            boolean keysFile = requestCode == PICK_KEYS_CODE;
+            String safe = name == null ? "firmware.bin" : name.replaceAll("[^a-zA-Z0-9._-]", "_");
+            File destination = keysFile
+                ? new File(getFilesDir(), "system/keys/prod.keys")
+                : new File(getFilesDir(), "system/firmware/" + safe);
+            boolean ok = copyPrivate(uri, destination);
+            if (ok && !keysFile) getPreferences(MODE_PRIVATE).edit()
+                .putString("firmware_name", destination.getName()).apply();
+            if (systemStatus != null) systemStatus.setText(
+                (ok ? "Importação concluída.\n" : "Falha ao importar.\n") + getSystemFilesStatus());
+            return;
+        }
+        if (requestCode != PICK_ROM_CODE) return;
         selectedName = name == null ? "Jogo selecionado" : name;
         String copied = copyToCache(uri, name);
         if (copied == null) {
