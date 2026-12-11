@@ -30,12 +30,21 @@ int main() {
         assert(cpu.x[0] == 0xFFFFFFFFULL);
         assert(cpu.flagN && !cpu.flagZ && !cpu.flagC && !cpu.flagV);
     }
-    // ADDS X0, X0, #1 at signed maximum sets both carry and overflow.
+    // ADDS X0, X0, #1 at signed maximum sets N and V, but not C.
     {
         Cpu cpu;
         cpu.x[0] = 0x7FFFFFFFFFFFFFFFULL;
-        runOne(0xB1000400U, cpu); // ADD (non-flags) is intentionally checked below
+        runOne(0xB1000400U, cpu);
         assert(cpu.x[0] == 0x8000000000000000ULL);
+        assert(cpu.flagN && !cpu.flagZ && !cpu.flagC && cpu.flagV);
+    }
+    // ADDS X0, X0, #1 at UINT64_MAX wraps and sets carry, but not overflow.
+    {
+        Cpu cpu;
+        cpu.x[0] = UINT64_MAX;
+        runOne(0xB1000400U, cpu);
+        assert(cpu.x[0] == 0);
+        assert(!cpu.flagN && cpu.flagZ && cpu.flagC && !cpu.flagV);
     }
     // CMP X0, #1 is SUBS to XZR and updates flags without changing X0.
     {

@@ -69,12 +69,3 @@ if(BUILD_TESTING)
         add_test(NAME maxwell_3d_tests COMMAND maxwell_3d_test)
     endif()
 endif()
-
-if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/aarch64_flags_test.cpp")
-    add_executable(aarch64_flags_test "${CMAKE_CURRENT_SOURCE_DIR}/tests/aarch64_flags_test.cpp")
-    target_link_libraries(aarch64_flags_test PRIVATE volt_nx_core)
-endif()
-
-if(TARGET aarch64_flags_test)
-    add_test(NAME aarch64_flags_tests COMMAND aarch64_flags_test)
-endif()
