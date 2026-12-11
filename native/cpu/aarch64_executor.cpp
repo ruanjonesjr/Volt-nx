@@ -53,18 +53,41 @@ uint64_t revHalfwords(uint64_t v, bool is64Bit) {
 }
 
 bool evalCond(const Cpu& cpu, uint8_t cond) {
-    switch (cond) {
-        case 0x0: return cpu.flagZ;
-        case 0x1: return !cpu.flagZ;
-        case 0x4: return cpu.flagN;
-        case 0x5: return !cpu.flagN;
-        case 0x8: return !cpu.flagZ;
-        case 0x9: return cpu.flagZ;
-        case 0xA: return !cpu.flagN;
-        case 0xB: return cpu.flagN;
-        case 0xC: return (!cpu.flagZ && !cpu.flagN);
-        case 0xD: return (cpu.flagZ || cpu.flagN);
-        default:  return true;
+    const bool n = cpu.flagN, z = cpu.flagZ, c = cpu.flagC, v = cpu.flagV;
+    switch (cond & 0xFU) {
+        case 0x0: return z;                 // EQ
+        case 0x1: return !z;                // NE
+        case 0x2: return c;                 // CS/HS
+        case 0x3: return !c;                // CC/LO
+        case 0x4: return n;                 // MI
+        case 0x5: return !n;                // PL
+        case 0x6: return v;                 // VS
+        case 0x7: return !v;                // VC
+        case 0x8: return c && !z;           // HI
+        case 0x9: return !c || z;           // LS
+        case 0xA: return n == v;            // GE
+        case 0xB: return n != v;            // LT
+        case 0xC: return !z && (n == v);    // GT
+        case 0xD: return z || (n != v);     // LE
+        case 0xE: return true;              // AL
+        default: return false;              // NV
+    }
+}
+
+void setAddSubFlags(Cpu& cpu, uint64_t a, uint64_t b, uint64_t result, bool isSub, bool is64) {
+    const uint32_t bits = is64 ? 64U : 32U;
+    const uint64_t mask = is64 ? ~0ULL : 0xFFFFFFFFULL;
+    a &= mask; b &= mask; result &= mask;
+    cpu.flagN = ((result >> (bits - 1U)) & 1ULL) != 0;
+    cpu.flagZ = result == 0;
+    if (isSub) {
+        cpu.flagC = a >= b;
+        const uint64_t sign = 1ULL << (bits - 1U);
+        cpu.flagV = (((a ^ b) & (a ^ result) & sign) != 0);
+    } else {
+        cpu.flagC = is64 ? (result < a) : ((a + b) > 0xFFFFFFFFULL);
+        const uint64_t sign = 1ULL << (bits - 1U);
+        cpu.flagV = (((~(a ^ b)) & (a ^ result) & sign) != 0);
     }
 }
 
@@ -197,9 +220,7 @@ Aarch64ExecStats runAarch64Basic(Cpu& cpu, Memory& mem, uint64_t entryPc, size_t
                 if (!inst.is64Bit) {
                     res &= 0xFFFFFFFFULL;
                 }
-                cpu.flagZ = (res == 0ULL);
-                cpu.flagN = inst.is64Bit ? (((res >> 63) & 1ULL) != 0ULL)
-                                        : (((res >> 31) & 1ULL) != 0ULL);
+                setAddSubFlags(cpu, a, b, res, inst.isSub, inst.is64Bit);
                 writeGprZero(cpu, inst.rd, res);
                 cpu.pc = nextPc;
                 break;
@@ -234,8 +255,7 @@ Aarch64ExecStats runAarch64Basic(Cpu& cpu, Memory& mem, uint64_t entryPc, size_t
                 uint64_t res = isSub ? (base - inst.imm) : (base + inst.imm);
                 writeRegOrSp(cpu, inst.rd, res);
                 if (((raw >> 29) & 1) != 0) {
-                    cpu.flagZ = (res == 0);
-                    cpu.flagN = ((res >> 63) & 1ULL) != 0;
+                    setAddSubFlags(cpu, base, inst.imm, res, isSub, true);
                 }
                 cpu.pc = nextPc;
                 break;
@@ -254,9 +274,7 @@ Aarch64ExecStats runAarch64Basic(Cpu& cpu, Memory& mem, uint64_t entryPc, size_t
                 }
                 writeGprZero(cpu, inst.rd, res);
                 if (((raw >> 29) & 1U) != 0U) {
-                    cpu.flagZ = (res == 0ULL);
-                    cpu.flagN = inst.is64Bit ? (((res >> 63) & 1ULL) != 0ULL)
-                                            : (((res >> 31) & 1ULL) != 0ULL);
+                    setAddSubFlags(cpu, a, b, res, inst.isSub, inst.is64Bit);
                 }
                 cpu.pc = nextPc;
                 break;
@@ -284,8 +302,7 @@ Aarch64ExecStats runAarch64Basic(Cpu& cpu, Memory& mem, uint64_t entryPc, size_t
             case Aarch64InstKind::CompareImm: {
                 uint64_t base = readRegOrSp(cpu, inst.rn);
                 uint64_t diff = base - inst.imm;
-                cpu.flagZ = (diff == 0);
-                cpu.flagN = ((diff >> 63) & 1ULL) != 0;
+                setAddSubFlags(cpu, base, inst.imm, diff, true, true);
                 if (inst.rd < 31) {
                     writeRegOrSp(cpu, inst.rd, diff);
                 }
