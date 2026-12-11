@@ -2,6 +2,7 @@
 #include "memory.h"
 #include "nro_loader.h"
 #include "nso_loader.h"
+#include "rom_loader.h"
 #include <algorithm>
 #include <limits>
 
@@ -91,5 +92,33 @@ bool GuestProcess::loadNso(const std::vector<uint8_t>& image, Memory& memory,
     info_.imageBytes = header.textSize + header.roSize + header.dataSize;
     info_.moduleName = "main.nso";
     mainThread_.reset(info_.entryPoint, stackTop);
+    return true;
+}
+
+bool GuestProcess::loadFile(const std::string& path, const RomInfo& rom, Memory& memory,
+                            const GuestProcessConfig& config, std::string* entryName) {
+    if (info_.loaded || config.imageBase == 0 || config.stackSize < kPageSize) return false;
+    uint64_t stackBase = 0, stackTop = 0;
+    if (!prepareStack(memory, config.stackSize, stackBase, stackTop)) return false;
+
+    std::string selectedName;
+    size_t loadedBytes = 0;
+    uint64_t entryPoint = 0;
+    if (!loadMainExecutable(path, rom, memory, config.imageBase,
+                            &selectedName, &loadedBytes, &entryPoint)) return false;
+    if (entryPoint == 0 || entryPoint >= memory.size()) return false;
+
+    info_.loaded = true;
+    info_.format = (selectedName.size() >= 4 &&
+        selectedName.compare(selectedName.size() - 4, 4, ".nro") == 0)
+        ? GuestExecutableFormat::Nro : GuestExecutableFormat::Nso;
+    info_.imageBase = config.imageBase;
+    info_.entryPoint = entryPoint;
+    info_.stackBase = stackBase;
+    info_.stackTop = stackTop;
+    info_.imageBytes = loadedBytes;
+    info_.moduleName = selectedName;
+    mainThread_.reset(entryPoint, stackTop);
+    if (entryName) *entryName = selectedName;
     return true;
 }

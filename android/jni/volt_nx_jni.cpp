@@ -15,6 +15,7 @@
 #include "cpu.h"
 #include "emulator_diagnostics.h"
 #include "emulator_loop.h"
+#include "guest_process.h"
 #include "gpu_cmd_queue.h"
 #include "gpu_state.h"
 #include "hid_input.h"
@@ -96,13 +97,14 @@ Java_com_voltnx_MainActivity_nativeRunRom(JNIEnv* env, jobject, jstring jRomPath
     if (!rom.ok) return env->NewStringUTF(("ERRO: Falha ao inspecionar ROM | " + g_timer.summary()).c_str());
 
     Memory mem(16ULL * 1024ULL * 1024ULL);
-    // Executable segments are mapped by the NRO/NSO loader individually.
-    // Do not reserve a broad 4 MiB region here: it hides segment boundaries.
-    mem.mapRegion(kDefaultStackAddr - 0x10000ULL, 0x20000ULL, "guest_stack", false);
+    GuestProcess process;
+    GuestProcessConfig processConfig;
+    processConfig.imageBase = kRomLoadBaseAddr;
+    processConfig.stackSize = 0x20000U;
     std::string entryName;
-    size_t loadedBytes = 0;
-    uint64_t entryPoint = 0;
-    bool loaded = loadMainExecutable(romPath, rom, mem, kRomLoadBaseAddr, &entryName, &loadedBytes, &entryPoint);
+    bool loaded = process.loadFile(romPath, rom, mem, processConfig, &entryName);
+    const size_t loadedBytes = process.info().imageBytes;
+    const uint64_t entryPoint = process.info().entryPoint;
     if (!loaded) {
         std::string reason = "ROM reconhecida (" + rom.format + "), mas nenhum executável NSO/NRO independente foi encontrado. "
             "Este build ainda não decodifica/descriptografa NCA nem monta ExeFS; o jogo não foi iniciado. "
@@ -124,10 +126,7 @@ Java_com_voltnx_MainActivity_nativeRunRom(JNIEnv* env, jobject, jstring jRomPath
         return env->NewStringUTF("Execução não iniciada: Surface da tela de jogo não foi anexada.");
     }
 
-    CpuContext cpu;
-    cpu.reset();
-    cpu.setPc(entryPoint);
-    cpu.setSp(kDefaultStackAddr);
+    CpuContext cpu = process.mainThread();
     SvcDispatcher dispatcher(g_services, g_hid, mem, &g_timer, &g_gpuQueue, &g_gpuState, &g_vfs);
     EmulatorLoop loop(g_runner, dispatcher, &g_timer);
     // Keep the guest alive across bounded execution slices. Android calls this

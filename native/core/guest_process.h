@@ -6,6 +6,7 @@
 #include "cpu_context.h"
 
 class Memory;
+struct RomInfo;
 
 enum class GuestExecutableFormat { Nro, Nso };
 
@@ -32,6 +33,8 @@ public:
                  const GuestProcessConfig& config = {});
     bool loadNso(const std::vector<uint8_t>& image, Memory& memory,
                  const GuestProcessConfig& config = {});
+    bool loadFile(const std::string& path, const RomInfo& rom, Memory& memory,
+                  const GuestProcessConfig& config = {}, std::string* entryName = nullptr);
 
     bool isLoaded() const { return info_.loaded; }
     const GuestProcessInfo& info() const { return info_; }
