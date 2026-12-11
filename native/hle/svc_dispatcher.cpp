@@ -125,7 +125,11 @@ SvcDispatchOutcome SvcDispatcher::dispatch(uint16_t svcImm, CpuContext& cpu) con
             uint64_t pbAddr = cpu.getX(0);
             uint64_t pbSize = cpu.getX(1);
 
-            // Validate guest address range and packet alignment before queueing.\n            if (gpuQueue_ == nullptr || gpuState_ == nullptr || pbAddr == 0ULL ||\n                pbSize == 0ULL || (pbSize & 3ULL) != 0ULL ||\n                pbSize > GpuCmdQueue::kMaxPushbufferBytes ||\n                !mem_.inBounds(pbAddr, static_cast<size_t>(pbSize))) {
+            // Validate guest address range and packet alignment before queueing.
+            if (gpuQueue_ == nullptr || gpuState_ == nullptr || pbAddr == 0ULL ||
+                pbSize == 0ULL || (pbSize & 3ULL) != 0ULL ||
+                pbSize > GpuCmdQueue::kMaxPushbufferBytes ||
+                !mem_.inBounds(pbAddr, static_cast<size_t>(pbSize))) {
                 cpu.setX(0, SVC_RESULT_GPU_ERR);
                 cpu.setX(1, 0ULL);
                 out.handled = true;
@@ -133,7 +137,13 @@ SvcDispatchOutcome SvcDispatcher::dispatch(uint16_t svcImm, CpuContext& cpu) con
                 return out;
             }
 
-            gpuQueue_->submit(pbAddr, pbSize);
+            if (!gpuQueue_->submit(pbAddr, pbSize)) {
+                cpu.setX(0, SVC_RESULT_GPU_ERR);
+                cpu.setX(1, 0ULL);
+                out.handled = true;
+                out.resultCode = SVC_RESULT_GPU_ERR;
+                return out;
+            }
             GpuSubmission sub{};
             bool submitted = false;
             if (gpuQueue_->pop(sub)) {
