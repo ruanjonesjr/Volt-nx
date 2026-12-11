@@ -397,27 +397,32 @@ Aarch64RunResult Aarch64Runner::stepOnce(CpuContext& cpu, Memory& mem) {
         return res;
     }
 
-    // Move wide immediate (64-bit)
-    if ((insn & 0x9F800000U) == 0x92800000U) {
-        uint32_t opc = (insn >> 29) & 0x3U;
-        unsigned shift = ((insn >> 21) & 0x3U) * 16U;
-        uint64_t imm16 = static_cast<uint64_t>((insn >> 5) & 0xFFFFU);
-        size_t rd = static_cast<size_t>(insn & 0x1FU);
-
-        uint64_t val = 0ULL;
-        if (opc == 0x2U) {
-            val = imm16 << shift;
-        } else if (opc == 0x0U) {
-            val = ~(imm16 << shift);
-        } else if (opc == 0x3U) {
-            uint64_t mask = ~(0xFFFFULL << shift);
-            val = (cpu.getX(rd) & mask) | (imm16 << shift);
+    // MOVN / MOVZ / MOVK (move wide immediate), W and X register forms.
+    if ((insn & 0x1F800000U) == 0x12800000U) {
+        const bool is64 = ((insn >> 31) & 1U) != 0U;
+        const uint32_t opc = (insn >> 29) & 0x3U;
+        const unsigned shift = ((insn >> 21) & 0x3U) * 16U;
+        const uint64_t imm16 = static_cast<uint64_t>((insn >> 5) & 0xFFFFU);
+        const size_t rd = static_cast<size_t>(insn & 0x1FU);
+        if (!is64 && shift >= 32U) {
+            res.stopReason = Aarch64StopReason::InvalidInstruction;
+            return res;
+        }
+        uint64_t value = 0ULL;
+        if (opc == 0x2U) { // MOVZ
+            value = imm16 << shift;
+        } else if (opc == 0x0U) { // MOVN
+            value = ~(imm16 << shift);
+        } else if (opc == 0x3U) { // MOVK
+            const uint64_t widthMask = is64 ? UINT64_MAX : 0xFFFFFFFFULL;
+            const uint64_t laneMask = 0xFFFFULL << shift;
+            value = (cpu.getX(rd) & (widthMask & ~laneMask)) | (imm16 << shift);
         } else {
             res.stopReason = Aarch64StopReason::InvalidInstruction;
             return res;
         }
-
-        cpu.setX(rd, val);
+        if (!is64) value &= 0xFFFFFFFFULL;
+        cpu.setX(rd, value);
         cpu.recordInstruction();
         cpu.advancePc(4ULL);
         res.stepsExecuted = 1ULL;
