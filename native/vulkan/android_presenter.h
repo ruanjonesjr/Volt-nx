@@ -3,9 +3,6 @@
 #include <cstdint>
 #include <string>
 #include <vector>
-#ifndef VK_USE_PLATFORM_ANDROID_KHR
-#define VK_USE_PLATFORM_ANDROID_KHR
-#endif
 #include <vulkan/vulkan.h>
 
 class AndroidVulkanPresenter {
@@ -14,6 +11,7 @@ public:
     ~AndroidVulkanPresenter();
     AndroidVulkanPresenter(const AndroidVulkanPresenter&) = delete;
     AndroidVulkanPresenter& operator=(const AndroidVulkanPresenter&) = delete;
+
     bool attach(ANativeWindow* window, uint32_t width, uint32_t height);
     void detach();
     bool resize(uint32_t width, uint32_t height);
@@ -21,6 +19,7 @@ public:
     const std::string& status() const { return status_; }
     const std::string& gpuName() const { return gpuName_; }
     uint64_t presentedFrames() const { return presentedFrames_; }
+
 private:
     bool createInstanceAndSurface();
     bool selectDeviceAndQueue();
@@ -29,6 +28,7 @@ private:
     bool recordClearCommands();
     void destroySwapchainResources();
     void setError(const char* operation, VkResult result);
+
     ANativeWindow* window_ = nullptr;
     uint32_t width_ = 0, height_ = 0;
     VkInstance instance_ = VK_NULL_HANDLE;
@@ -49,6 +49,7 @@ private:
     VkSemaphore imageAvailable_ = VK_NULL_HANDLE;
     VkSemaphore renderFinished_ = VK_NULL_HANDLE;
     VkFence frameFence_ = VK_NULL_HANDLE;
+
     PFN_vkCreateAndroidSurfaceKHR createAndroidSurface_ = nullptr;
     PFN_vkDestroySurfaceKHR destroySurface_ = nullptr;
     PFN_vkGetPhysicalDeviceSurfaceSupportKHR getSurfaceSupport_ = nullptr;
@@ -60,6 +61,7 @@ private:
     PFN_vkGetSwapchainImagesKHR getSwapchainImages_ = nullptr;
     PFN_vkAcquireNextImageKHR acquireNextImage_ = nullptr;
     PFN_vkQueuePresentKHR queuePresent_ = nullptr;
+
     std::string status_ = "Vulkan presenter parado";
     std::string gpuName_ = "GPU não selecionada";
     uint64_t presentedFrames_ = 0;

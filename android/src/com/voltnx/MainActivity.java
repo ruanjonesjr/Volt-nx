@@ -11,7 +11,6 @@ import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
-import android.view.View;
 import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
@@ -26,6 +25,7 @@ public class MainActivity extends Activity {
     private static final long A=1L, B=2L, X=4L, Y=8L, L=64L, R=128L,
         ZL=256L, ZR=512L, PLUS=1024L, MINUS=2048L,
         LEFT=4096L, UP=8192L, RIGHT=16384L, DOWN=32768L;
+    private static final int BG = Color.rgb(8, 12, 18);
 
     static { try { System.loadLibrary("volt_nx"); } catch (UnsatisfiedLinkError ignored) { } }
 
@@ -38,16 +38,20 @@ public class MainActivity extends Activity {
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private SurfaceView screen;
-    private TextView statusView;
+    private TextView gameStatus;
+    private TextView libraryStatus;
     private String selectedName = "Nenhum jogo selecionado";
     private String romPath = "";
     private volatile boolean booting = false;
+    private boolean gameScreenVisible = false;
     private long heldButtons = 0L;
+    private FrameLayout root;
     private final Runnable framePump = new Runnable() {
         @Override public void run() {
-            if (screen != null && screen.getHolder().getSurface().isValid()) {
+            if (!gameScreenVisible || screen == null) return;
+            if (screen.getHolder().getSurface().isValid()) {
                 boolean ok = nativeRenderFrame();
-                if (!ok && statusView != null) statusView.setText(nativeGetStatus(heldButtons));
+                if (!ok && gameStatus != null) gameStatus.setText(nativeGetStatus(heldButtons));
             }
             ui.postDelayed(this, 16L);
         }
@@ -55,37 +59,72 @@ public class MainActivity extends Activity {
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
-        getWindow().setStatusBarColor(Color.rgb(8, 12, 18));
-        getWindow().setNavigationBarColor(Color.rgb(8, 12, 18));
-        FrameLayout root = new FrameLayout(this);
-        root.setBackgroundColor(Color.rgb(8, 12, 18));
-        LinearLayout base = new LinearLayout(this);
-        base.setOrientation(LinearLayout.VERTICAL);
-        base.setPadding(dp(12), dp(10), dp(12), dp(8));
-        LinearLayout header = new LinearLayout(this);
-        header.setGravity(Gravity.CENTER_VERTICAL);
-        TextView title = label("VOLT-NX", 20, Color.WHITE);
+        getWindow().setStatusBarColor(BG);
+        getWindow().setNavigationBarColor(BG);
+        showLibraryScreen();
+    }
+
+    private void showLibraryScreen() {
+        gameScreenVisible = false;
+        ui.removeCallbacks(framePump);
+        root = new FrameLayout(this);
+        root.setBackgroundColor(BG);
+
+        LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.setPadding(dp(20), dp(22), dp(20), dp(20));
+
+        TextView title = label("VOLT-NX", 28, Color.WHITE);
         title.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-        header.addView(title, new LinearLayout.LayoutParams(0, dp(42), 1));
+        page.addView(title);
+
+        TextView subtitle = label("EMULADOR • ANDROID", 12, Color.LTGRAY);
+        subtitle.setPadding(0, dp(3), 0, dp(28));
+        page.addView(subtitle);
+
+        TextView libraryTitle = label("Minha biblioteca", 20, Color.WHITE);
+        libraryTitle.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        page.addView(libraryTitle);
+
+        TextView empty = label("Seus jogos aparecerão aqui.", 14, Color.LTGRAY);
+        empty.setPadding(0, dp(12), 0, dp(18));
+        page.addView(empty);
+
         Button open = new Button(this);
         open.setText("ABRIR JOGO");
         open.setOnClickListener(v -> chooseRom());
-        header.addView(open);
-        base.addView(header);
+        page.addView(open, new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(54)));
 
-        FrameLayout viewport = new FrameLayout(this);
+        libraryStatus = label("Selecione um arquivo NSP, XCI ou NRO.", 12, Color.GRAY);
+        libraryStatus.setPadding(0, dp(18), 0, 0);
+        page.addView(libraryStatus);
+
+        root.addView(page, new FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        setContentView(root);
+    }
+
+    private void showGameScreen() {
+        gameScreenVisible = true;
+        root = new FrameLayout(this);
+        root.setBackgroundColor(Color.BLACK);
+
         screen = new SurfaceView(this);
         screen.setBackgroundColor(Color.rgb(13, 21, 32));
-        viewport.addView(screen, new FrameLayout.LayoutParams(
+        root.addView(screen, new FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         screen.getHolder().addCallback(new SurfaceHolder.Callback() {
             @Override public void surfaceCreated(SurfaceHolder holder) {
-                nativeSetSurface(holder.getSurface(), screen.getWidth(), screen.getHeight());
+                if (!gameScreenVisible) return;
+                nativeSetSurface(holder.getSurface(), Math.max(1, screen.getWidth()),
+                    Math.max(1, screen.getHeight()));
                 nativeRenderFrame();
                 ui.removeCallbacks(framePump);
                 ui.post(framePump);
             }
             @Override public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
+                if (!gameScreenVisible) return;
                 nativeSetSurface(holder.getSurface(), width, height);
                 nativeRenderFrame();
             }
@@ -94,65 +133,140 @@ public class MainActivity extends Activity {
                 nativeSetSurface(null, 0, 0);
             }
         });
-        LinearLayout.LayoutParams vp = new LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f);
-        vp.topMargin = dp(8); vp.bottomMargin = dp(8);
-        base.addView(viewport, vp);
-        statusView = label("Vulkan: aguardando Surface Android...", 12, Color.LTGRAY);
-        statusView.setPadding(dp(4), dp(4), dp(4), dp(8));
-        base.addView(statusView);
-        root.addView(base);
 
+        // Barra superior da sessão; os controles só existem nesta tela.
+        LinearLayout topBar = new LinearLayout(this);
+        topBar.setGravity(Gravity.CENTER_VERTICAL);
+        topBar.setPadding(dp(8), dp(4), dp(8), dp(4));
+        topBar.setBackgroundColor(0x99070B12);
+        Button back = new Button(this);
+        back.setText("‹");
+        back.setMinWidth(dp(48));
+        back.setOnClickListener(v -> returnToLibrary());
+        topBar.addView(back);
+        TextView name = label(selectedName, 13, Color.WHITE);
+        topBar.addView(name, new LinearLayout.LayoutParams(0, dp(48), 1));
+        Button exit = new Button(this);
+        exit.setText("SAIR");
+        exit.setOnClickListener(v -> returnToLibrary());
+        topBar.addView(exit);
+        FrameLayout.LayoutParams topLp = new FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, dp(54), Gravity.TOP);
+        root.addView(topBar, topLp);
+
+        gameStatus = label("Inicializando sessão Vulkan...", 10, Color.WHITE);
+        gameStatus.setBackgroundColor(0x88070B12);
+        gameStatus.setPadding(dp(8), dp(4), dp(8), dp(4));
+        FrameLayout.LayoutParams statusLp = new FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT,
+            Gravity.BOTTOM);
+        root.addView(gameStatus, statusLp);
+
+        addGameControls(root);
+        setContentView(root);
+        getWindow().getDecorView().setSystemUiVisibility(
+            android.view.View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY |
+            android.view.View.SYSTEM_UI_FLAG_FULLSCREEN |
+            android.view.View.SYSTEM_UI_FLAG_HIDE_NAVIGATION |
+            android.view.View.SYSTEM_UI_FLAG_LAYOUT_STABLE |
+            android.view.View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION |
+            android.view.View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN);
+    }
+
+    private void addGameControls(FrameLayout layer) {
         LinearLayout dpad = new LinearLayout(this);
         dpad.setOrientation(LinearLayout.VERTICAL);
         dpad.setGravity(Gravity.CENTER);
         dpad.addView(touchButton("▲", UP));
         LinearLayout middle = new LinearLayout(this);
-        middle.addView(touchButton("◀", LEFT)); middle.addView(touchButton("▼", DOWN));
-        middle.addView(touchButton("▶", RIGHT)); dpad.addView(middle);
-        FrameLayout.LayoutParams dpLp = new FrameLayout.LayoutParams(
+        middle.addView(touchButton("◀", LEFT));
+        middle.addView(touchButton("▼", DOWN));
+        middle.addView(touchButton("▶", RIGHT));
+        dpad.addView(middle);
+        FrameLayout.LayoutParams dpadLp = new FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
             Gravity.BOTTOM | Gravity.START);
-        dpLp.leftMargin = dp(18); dpLp.bottomMargin = dp(68); root.addView(dpad, dpLp);
+        dpadLp.leftMargin = dp(12);
+        dpadLp.bottomMargin = dp(38);
+        layer.addView(dpad, dpadLp);
 
         LinearLayout face = new LinearLayout(this);
-        face.setOrientation(LinearLayout.VERTICAL); face.setGravity(Gravity.CENTER);
-        LinearLayout row1 = new LinearLayout(this);
-        row1.addView(touchButton("X", X)); row1.addView(touchButton("Y", Y));
-        LinearLayout row2 = new LinearLayout(this);
-        row2.addView(touchButton("B", B)); row2.addView(touchButton("A", A));
-        face.addView(row1); face.addView(row2);
+        face.setOrientation(LinearLayout.VERTICAL);
+        face.setGravity(Gravity.CENTER);
+        LinearLayout faceTop = new LinearLayout(this);
+        faceTop.addView(touchButton("X", X));
+        faceTop.addView(touchButton("Y", Y));
+        LinearLayout faceBottom = new LinearLayout(this);
+        faceBottom.addView(touchButton("B", B));
+        faceBottom.addView(touchButton("A", A));
+        face.addView(faceTop);
+        face.addView(faceBottom);
         FrameLayout.LayoutParams faceLp = new FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
             Gravity.BOTTOM | Gravity.END);
-        faceLp.rightMargin = dp(18); faceLp.bottomMargin = dp(68); root.addView(face, faceLp);
+        faceLp.rightMargin = dp(12);
+        faceLp.bottomMargin = dp(38);
+        layer.addView(face, faceLp);
 
         LinearLayout shoulders = new LinearLayout(this);
-        shoulders.addView(touchButton("L", L)); shoulders.addView(touchButton("ZL", ZL));
-        shoulders.addView(touchButton("−", MINUS)); shoulders.addView(touchButton("+", PLUS));
-        shoulders.addView(touchButton("ZR", ZR)); shoulders.addView(touchButton("R", R));
-        FrameLayout.LayoutParams shLp = new FrameLayout.LayoutParams(
+        shoulders.addView(touchButton("L", L));
+        shoulders.addView(touchButton("ZL", ZL));
+        shoulders.addView(touchButton("−", MINUS));
+        shoulders.addView(touchButton("+", PLUS));
+        shoulders.addView(touchButton("ZR", ZR));
+        shoulders.addView(touchButton("R", R));
+        FrameLayout.LayoutParams shoulderLp = new FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
             Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-        shLp.topMargin = dp(58); root.addView(shoulders, shLp);
-        setContentView(root);
+        shoulderLp.topMargin = dp(52);
+        layer.addView(shoulders, shoulderLp);
+    }
+
+    private void returnToLibrary() {
+        ui.removeCallbacks(framePump);
+        gameScreenVisible = false;
+        heldButtons = 0L;
+        nativeSetButtons(0L);
+        nativeSetSurface(null, 0, 0);
+        screen = null;
+        gameStatus = null;
+        getWindow().getDecorView().setSystemUiVisibility(0);
+        showLibraryScreen();
     }
 
     private TextView label(String value, int size, int color) {
-        TextView t = new TextView(this); t.setText(value); t.setTextSize(size); t.setTextColor(color); return t;
+        TextView t = new TextView(this);
+        t.setText(value);
+        t.setTextSize(size);
+        t.setTextColor(color);
+        return t;
     }
-    private int dp(float value) { return (int)(value * getResources().getDisplayMetrics().density + 0.5f); }
+    private int dp(float value) {
+        return (int)(value * getResources().getDisplayMetrics().density + 0.5f);
+    }
 
     private Button touchButton(String text, long mask) {
-        Button b = new Button(this); b.setText(text); b.setTextSize(12f);
-        b.setMinWidth(dp(46)); b.setMinHeight(dp(44)); b.setPadding(dp(4), 0, dp(4), 0); b.setAlpha(0.82f);
+        Button b = new Button(this);
+        b.setText(text);
+        b.setTextSize(12f);
+        b.setMinWidth(dp(46));
+        b.setMinHeight(dp(44));
+        b.setPadding(dp(4), 0, dp(4), 0);
+        b.setAlpha(0.78f);
         b.setOnTouchListener((v, event) -> {
-            if (event.getAction() == MotionEvent.ACTION_DOWN || event.getAction() == MotionEvent.ACTION_POINTER_DOWN) {
-                heldButtons |= mask; nativeSetButtons(heldButtons); v.setPressed(true); return true;
+            int action = event.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN) {
+                heldButtons |= mask;
+                nativeSetButtons(heldButtons);
+                v.setPressed(true);
+                return true;
             }
-            if (event.getAction() == MotionEvent.ACTION_UP || event.getAction() == MotionEvent.ACTION_CANCEL ||
-                event.getAction() == MotionEvent.ACTION_POINTER_UP) {
-                heldButtons &= ~mask; nativeSetButtons(heldButtons); v.setPressed(false); return true;
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL ||
+                action == MotionEvent.ACTION_POINTER_UP) {
+                heldButtons &= ~mask;
+                nativeSetButtons(heldButtons);
+                v.setPressed(false);
+                return true;
             }
             return true;
         });
@@ -161,23 +275,28 @@ public class MainActivity extends Activity {
 
     private void chooseRom() {
         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-        i.addCategory(Intent.CATEGORY_OPENABLE); i.setType("*/*");
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("*/*");
         startActivityForResult(i, PICK_ROM_CODE);
     }
+
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode != PICK_ROM_CODE || resultCode != RESULT_OK || data == null || data.getData() == null) return;
+        if (requestCode != PICK_ROM_CODE || resultCode != RESULT_OK ||
+            data == null || data.getData() == null) return;
         Uri uri = data.getData();
         String name = uri.getLastPathSegment();
         selectedName = name == null ? "Jogo selecionado" : name;
         String copied = copyToCache(uri, name);
-        if (copied == null) statusView.setText("Falha ao copiar o arquivo selecionado");
-        else {
-            romPath = copied;
-            statusView.setText(selectedName + "\nPreparando tentativa de inicialização...");
-            runRom();
+        if (copied == null) {
+            if (libraryStatus != null) libraryStatus.setText("Falha ao copiar o arquivo selecionado.");
+            return;
         }
+        romPath = copied;
+        showGameScreen();
+        runRom();
     }
+
     private String copyToCache(Uri uri, String name) {
         String ext = ".bin";
         if (name != null && name.lastIndexOf('.') >= 0) {
@@ -188,11 +307,16 @@ public class MainActivity extends Activity {
         try (InputStream in = getContentResolver().openInputStream(uri);
              OutputStream stream = new FileOutputStream(out)) {
             if (in == null) return null;
-            byte[] buffer = new byte[1024 * 1024]; int count;
+            byte[] buffer = new byte[1024 * 1024];
+            int count;
             while ((count = in.read(buffer)) != -1) stream.write(buffer, 0, count);
-            stream.flush(); return out.getAbsolutePath();
-        } catch (Exception e) { return null; }
+            stream.flush();
+            return out.getAbsolutePath();
+        } catch (Exception e) {
+            return null;
+        }
     }
+
     private void runRom() {
         if (booting || romPath.isEmpty()) return;
         booting = true;
@@ -201,9 +325,19 @@ public class MainActivity extends Activity {
             try { result = nativeRunRom(romPath, 1L, heldButtons); }
             catch (Throwable t) { result = "Falha no núcleo nativo: " + t.getMessage(); }
             final String message = result == null ? "Núcleo não retornou estado." : result;
-            ui.post(() -> { booting = false; statusView.setText(selectedName + "\n" + message + "\n" + nativeGetStatus(heldButtons)); });
+            ui.post(() -> {
+                booting = false;
+                if (gameScreenVisible && gameStatus != null)
+                    gameStatus.setText(message + "\n" + nativeGetStatus(heldButtons));
+            });
         }, "volt-nx-boot").start();
     }
+
+    @Override public void onBackPressed() {
+        if (gameScreenVisible) returnToLibrary();
+        else super.onBackPressed();
+    }
+
     @Override protected void onDestroy() {
         ui.removeCallbacks(framePump);
         super.onDestroy();
