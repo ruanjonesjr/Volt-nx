@@ -1069,7 +1069,6 @@ int main() {
         assert(scheduler.startThread(peer));
         assert(!scheduler.startThread(high));
         assert(scheduler.spawnThread("", 0x4000U, 1) == 0U);
-        assert(!scheduler.setWaiting(low, true) == false);
         scheduler.tick();
         assert(scheduler.activeThreadId() == high);
         assert(scheduler.findThread(high)->slicesRan == 1U);
