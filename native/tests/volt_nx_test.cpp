@@ -19,6 +19,7 @@
 #include "vfs_archive.h"
 #include "gpu_state.h"
 #include "maxwell_3d.h"
+#include "vertex_fetch.h"
 #include "gpu_cmd_queue.h"
 #include "hid_input.h"
 #include "service_manager.h"
@@ -95,6 +96,37 @@ int main() {
         assert(draw.firstVertex == 7U);
         assert(draw.vertexCount == 3U && draw.instanceCount == 1U);
         assert(drawState.drawCalls() == 1U && drawState.totalVertices() == 3U);
+    }
+
+    // Vertex fetch validates guest ranges and decodes interleaved position/color data.
+    {
+        const uint64_t vertexAddress = 0x100D8000ULL;
+        std::vector<uint8_t> bytes;
+        const auto appendFloat = [&](float value) {
+            uint8_t raw[sizeof(float)];
+            std::memcpy(raw, &value, sizeof(value));
+            bytes.insert(bytes.end(), raw, raw + sizeof(value));
+        };
+        appendFloat(1.0f); appendFloat(-2.0f); appendFloat(3.5f);
+        bytes.insert(bytes.end(), {255U, 128U, 0U, 255U});
+        appendFloat(-4.0f); appendFloat(5.0f); appendFloat(6.0f);
+        bytes.insert(bytes.end(), {0U, 64U, 192U, 255U});
+        assert(mem.writeBytes(vertexAddress, bytes) == bytes.size());
+        VertexStreamDesc desc;
+        desc.address = vertexAddress; desc.stride = 16U; desc.vertexCount = 2U;
+        std::vector<DecodedVertex> vertices;
+        assert(fetchVertexStream(mem, desc, vertices));
+        assert(vertices.size() == 2U);
+        assert(vertices[0].position[0] == 1.0f && vertices[0].position[1] == -2.0f);
+        assert(vertices[1].position[0] == -4.0f && vertices[1].position[2] == 6.0f);
+        assert(vertices[0].color[0] == 1.0f && vertices[0].color[2] == 0.0f);
+        assert(vertices[1].color[1] > 0.25f && vertices[1].color[1] < 0.26f);
+        const size_t preserved = vertices.size();
+        desc.stride = 8U;
+        assert(!fetchVertexStream(mem, desc, vertices));
+        assert(vertices.size() == preserved); // Failed fetch is transactional.
+        desc.stride = 16U; desc.address = static_cast<uint64_t>(mem.size()) - 8U;
+        assert(!fetchVertexStream(mem, desc, vertices)); // Range cannot cross guest memory end.
     }
 
     SystemTimer timer;

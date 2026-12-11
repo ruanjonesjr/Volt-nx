@@ -23,6 +23,7 @@ set(VOLT_CORE_SOURCES
     native/hle/system_timer.cpp
     native/gpu/gpu_state.cpp
     native/gpu/maxwell_3d.cpp
+    native/gpu/vertex_fetch.cpp
     native/gpu/gpu_cmd_parser.cpp
     native/gpu/gpu_cmd_queue.cpp
     native/loader/lz4_decode.cpp
