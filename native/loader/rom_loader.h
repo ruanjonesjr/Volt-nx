@@ -41,10 +41,12 @@ bool loadMainExecutable(
     Memory& mem,
     uint64_t dstAddr,
     std::string* outEntryName = nullptr,
-    size_t* outLoadedBytes = nullptr);
+    size_t* outLoadedBytes = nullptr,
+    uint64_t* outEntryPoint = nullptr);
 bool loadMainExecutable(
     const std::string& path,
     Memory& mem,
     uint64_t dstAddr,
     std::string* outEntryName = nullptr,
-    size_t* outLoadedBytes = nullptr);
+    size_t* outLoadedBytes = nullptr,
+    uint64_t* outEntryPoint = nullptr);

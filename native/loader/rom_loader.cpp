@@ -240,6 +240,7 @@ bool loadPfs0EntryToMemory(
     uint64_t dstAddr,
     size_t* outLoadedBytes) {
     if (outLoadedBytes) *outLoadedBytes = 0;
+    if (outEntryPoint) *outEntryPoint = 0;
     if (!rom.ok || entryIndex >= rom.pfs0Entries.size()) return false;
 
     const Pfs0Entry& e = rom.pfs0Entries[entryIndex];
@@ -270,7 +271,8 @@ bool loadMainExecutable(
     Memory& mem,
     uint64_t dstAddr,
     std::string* outEntryName,
-    size_t* outLoadedBytes) {
+    size_t* outLoadedBytes,
+    uint64_t* outEntryPoint) {
     if (outEntryName) outEntryName->clear();
     if (outLoadedBytes) *outLoadedBytes = 0;
     if (!rom.ok) return false;
@@ -291,6 +293,7 @@ bool loadMainExecutable(
             if (outEntryName) *outEntryName = "standalone.nro";
             if (outLoadedBytes) *outLoadedBytes = static_cast<size_t>(nroInfo.textSize) +
                 nroInfo.roSize + nroInfo.dataSize + nroInfo.bssSize;
+            if (outEntryPoint) *outEntryPoint = dstAddr + nroInfo.textOffset;
             return true;
         }
         NsoHeaderInfo nsoInfo;
@@ -299,6 +302,7 @@ bool loadMainExecutable(
             if (outEntryName) *outEntryName = "standalone.nso";
             if (outLoadedBytes) *outLoadedBytes = static_cast<size_t>(nsoInfo.textSize) +
                 nsoInfo.roSize + nsoInfo.dataSize;
+            if (outEntryPoint) *outEntryPoint = dstAddr + nsoInfo.textMemOffset;
             return true;
         }
         return false;
@@ -314,7 +318,10 @@ bool loadMainExecutable(
        nf.clear();nf.seekg(static_cast<std::streamoff>(e.offset),std::ios::beg);std::vector<uint8_t> image(static_cast<size_t>(e.size));
        if(image.empty()||!nf.read(reinterpret_cast<char*>(image.data()),static_cast<std::streamsize>(image.size())))continue;
        NroHeaderInfo h;if(!NroLoader::parseHeader(image,h)||!NroLoader::mapIntoMemory(image,dstAddr,mem,&h))continue;
-       if(outEntryName)*outEntryName=e.name;if(outLoadedBytes)*outLoadedBytes=size_t(h.textSize)+h.roSize+h.dataSize+h.bssSize;return true;
+       if(outEntryName)*outEntryName=e.name;
+       if(outLoadedBytes)*outLoadedBytes=size_t(h.textSize)+h.roSize+h.dataSize+h.bssSize;
+       if(outEntryPoint)*outEntryPoint=dstAddr+h.textOffset;
+       return true;
       }
     }
     // Prefer the conventional ExeFS "main", then try every .nso module.
@@ -358,6 +365,7 @@ bool loadMainExecutable(
         if (outEntryName) *outEntryName = selected.name;
         if (outLoadedBytes) *outLoadedBytes = static_cast<size_t>(nsoInfo.textSize) +
             static_cast<size_t>(nsoInfo.roSize) + static_cast<size_t>(nsoInfo.dataSize);
+        if (outEntryPoint) *outEntryPoint = dstAddr + nsoInfo.textMemOffset;
         return true;
     }
 
@@ -370,7 +378,8 @@ bool loadMainExecutable(
     Memory& mem,
     uint64_t dstAddr,
     std::string* outEntryName,
-    size_t* outLoadedBytes) {
+    size_t* outLoadedBytes,
+    uint64_t* outEntryPoint) {
     RomInfo rom = inspectRomFile(path);
-    return loadMainExecutable(path, rom, mem, dstAddr, outEntryName, outLoadedBytes);
+    return loadMainExecutable(path, rom, mem, dstAddr, outEntryName, outLoadedBytes, outEntryPoint);
 }

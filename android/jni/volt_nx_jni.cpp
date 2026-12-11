@@ -97,7 +97,8 @@ Java_com_voltnx_MainActivity_nativeRunRom(JNIEnv* env, jobject, jstring jRomPath
     mem.mapRegion(kDefaultStackAddr - 0x10000ULL, 0x20000ULL, "guest_stack", false);
     std::string entryName;
     size_t loadedBytes = 0;
-    bool loaded = loadMainExecutable(romPath, rom, mem, kRomLoadBaseAddr, &entryName, &loadedBytes);
+    uint64_t entryPoint = 0;
+    bool loaded = loadMainExecutable(romPath, rom, mem, kRomLoadBaseAddr, &entryName, &loadedBytes, &entryPoint);
     if (!loaded) {
         std::string reason = "ROM reconhecida (" + rom.format + "), mas nenhum executável NSO/NRO independente foi encontrado. "
             "Este build ainda não decodifica/descriptografa NCA nem monta ExeFS; o jogo não foi iniciado. "
@@ -110,7 +111,7 @@ Java_com_voltnx_MainActivity_nativeRunRom(JNIEnv* env, jobject, jstring jRomPath
 
     CpuContext cpu;
     cpu.reset();
-    cpu.setPc(kRomLoadBaseAddr);
+    cpu.setPc(entryPoint);
     cpu.setSp(kDefaultStackAddr);
     SvcDispatcher dispatcher(g_services, g_hid, mem, &g_timer, &g_gpuQueue, &g_gpuState, &g_vfs);
     EmulatorLoop loop(g_runner, dispatcher, &g_timer);
@@ -124,9 +125,9 @@ Java_com_voltnx_MainActivity_nativeRunRom(JNIEnv* env, jobject, jstring jRomPath
     }
     char buf[1200];
     std::snprintf(buf, sizeof(buf),
-        "Fmt=%s (%s) | Entry=%s (%zu B, loaded=%s) | Stop=%s | Steps=%llu | SVC=%llu (last=0x%X, res=0x%X) | %s | %s",
+        "Fmt=%s (%s) | Entry=%s (%zu B, pc=0x%llX, loaded=%s) | Stop=%s | Steps=%llu | SVC=%llu (last=0x%X, res=0x%X) | %s | %s",
         rom.format.c_str(), formatSizeHuman(rom.sizeBytes).c_str(),
-        entryName.empty() ? "none" : entryName.c_str(), loadedBytes, loaded ? "yes" : "no",
+        entryName.empty() ? "none" : entryName.c_str(), loadedBytes, static_cast<unsigned long long>(entryPoint), loaded ? "yes" : "no",
         stopReasonToString(res.stopReason), static_cast<unsigned long long>(res.totalSteps),
         static_cast<unsigned long long>(res.svcCount), static_cast<unsigned int>(res.lastSvcImm),
         static_cast<unsigned int>(res.lastSvcResult),
