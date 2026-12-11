@@ -30,6 +30,7 @@ struct VkContext {
 
     VkContext();
     ~VkContext();
+    bool initializeMinimalTest();
     void probeVulkan();
     void attachAndroidSurface(void* nativeWindow);
     void detachAndroidSurface();

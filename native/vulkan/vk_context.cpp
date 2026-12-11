@@ -1,9 +1,13 @@
 #include "vk_context.h"
+#include "gpu_state.h"
 #include <android/log.h>
 #include <dlfcn.h>
 #include <vulkan/vulkan.h>
-#include <vector>
+#include <vulkan/vulkan_android.h>
+#include <cstdio>
 #include <cstring>
+#include <sstream>
+#include <vector>
 
 #define VK_LOGI(...) __android_log_print(ANDROID_LOG_INFO, "VOLT_VK", __VA_ARGS__)
 #define VK_LOGE(...) __android_log_print(ANDROID_LOG_ERROR, "VOLT_VK", __VA_ARGS__)
@@ -25,13 +29,41 @@ bool hasInstanceExtension(const char* name) {
     }
     return false;
 }
+
+std::string formatApiVersion(uint32_t ver) {
+    char buf[32];
+    std::snprintf(buf, sizeof(buf), "%u.%u.%u",
+                  VK_API_VERSION_MAJOR(ver),
+                  VK_API_VERSION_MINOR(ver),
+                  VK_API_VERSION_PATCH(ver));
+    return std::string(buf);
+}
 } // namespace
+
+VkContext::VkContext() = default;
+
+VkContext::~VkContext() {
+    detachAndroidSurface();
+    if (device_ != nullptr) {
+        vkDestroyDevice(static_cast<VkDevice>(device_), nullptr);
+        device_ = nullptr;
+    }
+    if (instance_ != nullptr) {
+        vkDestroyInstance(static_cast<VkInstance>(instance_), nullptr);
+        instance_ = nullptr;
+    }
+    if (vkLib_ != nullptr) {
+        dlclose(vkLib_);
+        vkLib_ = nullptr;
+    }
+}
 
 bool VkContext::initializeMinimalTest() {
     VK_LOGI("Passo 1: carregando libvulkan.so...");
     void* vkLib = dlopen("libvulkan.so", RTLD_NOW | RTLD_LOCAL);
     if (!vkLib) {
         VK_LOGE("Falha no dlopen(libvulkan.so): %s", dlerror());
+        status = "dlopen libvulkan.so failed";
         return false;
     }
     VK_LOGI("Passo 1 OK: libvulkan.so carregada");
@@ -63,6 +95,8 @@ bool VkContext::initializeMinimalTest() {
     VkResult res = vkCreateInstance(&instInfo, nullptr, &instance);
     if (res != VK_SUCCESS || instance == VK_NULL_HANDLE) {
         VK_LOGE("Falha em vkCreateInstance: VkResult=%d", static_cast<int>(res));
+        status = "vkCreateInstance failed";
+        dlclose(vkLib);
         return false;
     }
     VK_LOGI("Passo 3 OK: VkInstance criada");
@@ -71,7 +105,9 @@ bool VkContext::initializeMinimalTest() {
     res = vkEnumeratePhysicalDevices(instance, &gpuCount, nullptr);
     if (res != VK_SUCCESS || gpuCount == 0) {
         VK_LOGE("Falha em vkEnumeratePhysicalDevices: VkResult=%d count=%u", static_cast<int>(res), gpuCount);
+        status = "vkEnumeratePhysicalDevices failed";
         vkDestroyInstance(instance, nullptr);
+        dlclose(vkLib);
         return false;
     }
 
@@ -98,7 +134,9 @@ bool VkContext::initializeMinimalTest() {
     }
     if (graphicsQueueFamily == UINT32_MAX) {
         VK_LOGE("Nenhuma queue family grafica encontrada");
+        status = "No graphics queue family";
         vkDestroyInstance(instance, nullptr);
+        dlclose(vkLib);
         return false;
     }
 
@@ -118,13 +156,64 @@ bool VkContext::initializeMinimalTest() {
     res = vkCreateDevice(phys, &devInfo, nullptr, &device);
     if (res != VK_SUCCESS || device == VK_NULL_HANDLE) {
         VK_LOGE("Falha em vkCreateDevice: VkResult=%d", static_cast<int>(res));
+        status = "vkCreateDevice failed";
         vkDestroyInstance(instance, nullptr);
+        dlclose(vkLib);
         return false;
     }
     VK_LOGI("Passo 5 OK: VkDevice criada na fila grafica %u", graphicsQueueFamily);
 
-    vkDestroyDevice(device, nullptr);
-    vkDestroyInstance(instance, nullptr);
+    vulkanAvailable = true;
+    hasGraphicsQueue = true;
+    graphicsQueueFamilyIndex = graphicsQueueFamily;
+    deviceName = props.deviceName;
+    apiVersion = formatApiVersion(props.apiVersion);
+    status = "Minimal Vulkan test OK";
+
+    if (vkLib_ == nullptr) vkLib_ = vkLib;
+    else dlclose(vkLib);
+
+    if (instance_ == nullptr) instance_ = instance;
+    else vkDestroyInstance(instance, nullptr);
+
+    if (physicalDevice_ == nullptr) physicalDevice_ = phys;
+
+    if (device_ == nullptr) device_ = device;
+    else vkDestroyDevice(device, nullptr);
+
     VK_LOGI("Teste minimo Vulkan concluido com sucesso!");
     return true;
+}
+
+void VkContext::probeVulkan() {
+    initializeMinimalTest();
+}
+
+void VkContext::attachAndroidSurface(void* nativeWindow) {
+    nativeWindow_ = nativeWindow;
+    surfaceReady = (nativeWindow != nullptr);
+}
+
+void VkContext::detachAndroidSurface() {
+    nativeWindow_ = nullptr;
+    surfaceReady = false;
+}
+
+void VkContext::syncFromGpuState(const GpuState& gpu) {
+    viewportWidth = gpu.viewportWidth();
+    viewportHeight = gpu.viewportHeight();
+    boundShader = gpu.boundShader();
+    frameCount = gpu.frameCount();
+    drawCalls = gpu.drawCalls();
+    clearCalls = gpu.clearCalls();
+}
+
+std::string VkContext::summary() const {
+    std::ostringstream oss;
+    oss << "VK[" << deviceName << " v" << apiVersion
+        << " avail=" << (vulkanAvailable ? "1" : "0")
+        << " q=" << graphicsQueueFamilyIndex
+        << " surf=" << (surfaceReady ? "1" : "0")
+        << " status=" << status << "]";
+    return oss.str();
 }
