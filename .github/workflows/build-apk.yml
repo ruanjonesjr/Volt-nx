@@ -3,7 +3,7 @@ name: Build VOLT-NX Debug APK
 on:
   push:
     branches: [ main, feature/android-game-screen-controls ]
-  workflow_dispatch:
+  pull_request:\n    branches: [ main ]\n  workflow_dispatch:
 
 jobs:
   build-debug-apk:
