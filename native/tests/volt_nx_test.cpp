@@ -563,6 +563,8 @@ int main() {
     cpu.reset(callerAddr, 0x1000F000ULL);
     EmulatorLoopResult indRes = emuLoop.run(cpu, mem, 16ULL, 1ULL);
     assert(indRes.stopReason == EmulatorStopReason::ExitedByGuest);
+    std::cerr << "indirect branch debug x0=" << cpu.getX(0) << " x8=0x" << std::hex << cpu.getX(8) << " pc=0x" << cpu.getPc() << std::dec << " steps=" << indRes.totalSteps << "\\n";
+    assert(cpu.getX(8) == fnAddr);
     assert(cpu.getX(0) == 25ULL);
 
 
