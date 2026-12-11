@@ -17,7 +17,13 @@ bool NroLoader::parseHeader(const std::vector<uint8_t>& b,NroHeaderInfo& out){
 }
 bool NroLoader::mapIntoMemory(const std::vector<uint8_t>& b,uint64_t base,Memory& mem,NroHeaderInfo* out){
  NroHeaderInfo h; if(!parseHeader(b,h)) return false;
- const uint64_t end=std::max<uint64_t>(h.textOffset+h.textSize,std::max<uint64_t>(h.roOffset+h.roSize,h.dataOffset+h.dataSize+h.bssSize));
+ const uint64_t textEnd=uint64_t(h.textOffset)+h.textSize;
+ const uint64_t roEnd=uint64_t(h.roOffset)+h.roSize;
+ const uint64_t dataEnd=uint64_t(h.dataOffset)+h.dataSize;
+ const uint64_t bssEnd=dataEnd+h.bssSize;
+ const uint64_t end=std::max(textEnd,std::max(roEnd,bssEnd));
+ if(h.bssSize && ((uint64_t(h.textOffset)<bssEnd && dataEnd<textEnd) ||
+                  (h.roSize && uint64_t(h.roOffset)<bssEnd && dataEnd<roEnd))) return false;
  if(end>SIZE_MAX||base>UINT64_MAX-end||!mem.inBounds(base,static_cast<size_t>(end))) return false;
  struct S{uint32_t off,size;const char* label;bool exec;};
  const S segs[]={{h.textOffset,h.textSize,"nro_text",true},{h.roOffset,h.roSize,"nro_ro",false},{h.dataOffset,h.dataSize,"nro_data",false}};

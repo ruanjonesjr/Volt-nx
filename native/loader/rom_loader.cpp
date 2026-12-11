@@ -273,7 +273,36 @@ bool loadMainExecutable(
     size_t* outLoadedBytes) {
     if (outEntryName) outEntryName->clear();
     if (outLoadedBytes) *outLoadedBytes = 0;
-    if (!rom.ok || rom.pfs0Entries.empty()) return false;
+    if (!rom.ok) return false;
+
+    // Also accept a standalone homebrew NRO/NSO selected directly from storage.
+    if (rom.pfs0Entries.empty()) {
+        if (rom.sizeBytes == 0 || rom.sizeBytes > std::numeric_limits<size_t>::max() ||
+            rom.sizeBytes > static_cast<uint64_t>(std::numeric_limits<std::streamsize>::max()))
+            return false;
+        std::ifstream raw(path, std::ios::binary);
+        if (!raw.is_open()) return false;
+        std::vector<uint8_t> image(static_cast<size_t>(rom.sizeBytes));
+        if (!raw.read(reinterpret_cast<char*>(image.data()), static_cast<std::streamsize>(image.size())))
+            return false;
+        NroHeaderInfo nroInfo;
+        if (NroLoader::parseHeader(image, nroInfo) &&
+            NroLoader::mapIntoMemory(image, dstAddr, mem, &nroInfo)) {
+            if (outEntryName) *outEntryName = "standalone.nro";
+            if (outLoadedBytes) *outLoadedBytes = static_cast<size_t>(nroInfo.textSize) +
+                nroInfo.roSize + nroInfo.dataSize + nroInfo.bssSize;
+            return true;
+        }
+        NsoHeaderInfo nsoInfo;
+        if (NsoLoader::parseHeader(image, nsoInfo) &&
+            NsoLoader::mapIntoMemory(image, dstAddr, mem, &nsoInfo)) {
+            if (outEntryName) *outEntryName = "standalone.nso";
+            if (outLoadedBytes) *outLoadedBytes = static_cast<size_t>(nsoInfo.textSize) +
+                nsoInfo.roSize + nsoInfo.dataSize;
+            return true;
+        }
+        return false;
+    }
 
     // Load standalone homebrew NRO images from PFS0 containers.
     std::vector<size_t> nroCandidates;
