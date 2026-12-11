@@ -257,8 +257,12 @@ Aarch64RunResult Aarch64Runner::stepOnce(CpuContext& cpu, Memory& mem) {
                 res.stopReason = Aarch64StopReason::MemoryFault;
                 return res;
             }
-            const uint64_t first = readU64Le(std::vector<uint8_t>(pair, pair + 8));
-            const uint64_t second = readU64Le(std::vector<uint8_t>(pair + 8, pair + 16));
+            uint64_t first = 0ULL;
+            uint64_t second = 0ULL;
+            for (unsigned i = 0; i < 8U; ++i) {
+                first |= static_cast<uint64_t>(pair[i]) << (i * 8U);
+                second |= static_cast<uint64_t>(pair[i + 8U]) << (i * 8U);
+            }
             cpu.setX(rt, first);
             cpu.setX(rt2, second);
         } else {
