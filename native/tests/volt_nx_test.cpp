@@ -1030,6 +1030,23 @@ int main() {
         assert(cpu.getX(7) == 0xFFFFFFFFFFFFFFFFULL);
     }
 
+
+    // 35. AArch64 logical-immediate masks for X and W registers.
+    {
+        const uint64_t logicalImmPc = 0x100F8000ULL;
+        std::vector<uint8_t> program;
+        pushWordLe(program, 0x92401C22U); // AND X2, X1, #0xFF
+        pushWordLe(program, 0x12000C24U); // AND W4, W1, #0xF
+        pushWordLe(program, 0xD4000301U); // SVC exit
+        assert(mem.writeBytes(logicalImmPc, program));
+        cpu.reset(logicalImmPc, 0x100FF000ULL);
+        cpu.setX(1, 0x123456789ABCDEF0ULL);
+        EmulatorLoopResult logicalImmRes = emuLoop.run(cpu, mem, 16ULL, 1ULL);
+        assert(logicalImmRes.stopReason == EmulatorStopReason::ExitedByGuest);
+        assert(cpu.getX(2) == 0xF0ULL);
+        assert(cpu.getX(4) == 0ULL);
+    }
+
     std::cout << "volt_nx_test OK | " << timer.summary() << "\n";
     return 0;
 }
