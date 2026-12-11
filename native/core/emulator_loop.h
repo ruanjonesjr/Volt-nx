@@ -23,6 +23,7 @@ struct EmulatorLoopResult {
     uint64_t svcCount = 0ULL;
     uint16_t lastSvcImm = 0U;
     uint32_t lastSvcResult = 0U;
+    uint64_t faultAddress = 0ULL;
 };
 
 class EmulatorLoop {

@@ -30,6 +30,7 @@ EmulatorLoopResult EmulatorLoop::run(CpuContext& cpu, Memory& mem, uint64_t maxS
             out.stopReason = EmulatorStopReason::InvalidInstruction; return out;
         }
         if (stepRes.stopReason == Aarch64StopReason::MemoryFault) {
+            out.faultAddress = stepRes.faultAddress;
             out.stopReason = EmulatorStopReason::MemoryFault; return out;
         }
         if (stepRes.stopReason == Aarch64StopReason::StepBudgetReached) {
@@ -81,6 +82,7 @@ EmulatorLoopResult EmulatorLoop::runScheduled(HleScheduler& scheduler, Memory& m
             out.stopReason = EmulatorStopReason::InvalidInstruction; return out;
         }
         if (runResult.stopReason == Aarch64StopReason::MemoryFault) {
+            out.faultAddress = runResult.faultAddress;
             out.stopReason = EmulatorStopReason::MemoryFault; return out;
         }
         if (runResult.stopReason == Aarch64StopReason::StepBudgetReached) {

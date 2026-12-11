@@ -194,8 +194,9 @@ void updateLogicFlags32(NzcvFlags& flags, uint32_t result) {
 Aarch64RunResult Aarch64Runner::stepOnce(CpuContext& cpu, Memory& mem) {
     Aarch64RunResult res{};
     std::vector<uint8_t> raw(4U, 0U);
-    if (mem.readBytes(cpu.getPc(), raw.data(), 4U) < 4U) {
+    if ((cpu.getPc() & 3ULL) != 0ULL || mem.readBytes(cpu.getPc(), raw.data(), 4U) < 4U) {
         res.stopReason = Aarch64StopReason::MemoryFault;
+        res.faultAddress = cpu.getPc();
         return res;
     }
 
@@ -313,6 +314,7 @@ Aarch64RunResult Aarch64Runner::stepOnce(CpuContext& cpu, Memory& mem) {
             uint8_t pair[16]{};
             const size_t pairBytes = static_cast<size_t>(elementBytes) * 2U;
             if (mem.readBytes(address, pair, pairBytes) != pairBytes) {
+                res.faultAddress = addr;
                 res.stopReason = Aarch64StopReason::MemoryFault;
                 return res;
             }
@@ -334,6 +336,7 @@ Aarch64RunResult Aarch64Runner::stepOnce(CpuContext& cpu, Memory& mem) {
                 pair[i + elementBytes] = static_cast<uint8_t>(second >> (i * 8U));
             }
             if (mem.writeBytes(address, pair, pairBytes) != pairBytes) {
+                res.faultAddress = addr;
                 res.stopReason = Aarch64StopReason::MemoryFault;
                 return res;
             }
@@ -832,16 +835,17 @@ Aarch64RunResult Aarch64Runner::stepOnce(CpuContext& cpu, Memory& mem) {
             uint64_t address = base;
             if (offset >= 0) {
                 const uint64_t amount = static_cast<uint64_t>(offset);
-                if (base > UINT64_MAX - amount) { res.stopReason = Aarch64StopReason::MemoryFault; return res; }
+                if (base > UINT64_MAX - amount) { res.stopReason = Aarch64StopReason::MemoryFault; res.faultAddress = cpu.getPc(); return res; }
                 address = base + amount;
             } else {
                 const uint64_t amount = static_cast<uint64_t>(-offset);
-                if (base < amount) { res.stopReason = Aarch64StopReason::MemoryFault; return res; }
+                if (base < amount) { res.stopReason = Aarch64StopReason::MemoryFault; res.faultAddress = cpu.getPc(); return res; }
                 address = base - amount;
             }
             uint8_t bytes[8]{};
             if (isLoad) {
                 if (mem.readBytes(address, bytes, accessBytes) != accessBytes) {
+                res.faultAddress = addr;
                     res.stopReason = Aarch64StopReason::MemoryFault;
                     return res;
                 }
@@ -856,6 +860,7 @@ Aarch64RunResult Aarch64Runner::stepOnce(CpuContext& cpu, Memory& mem) {
                 for (unsigned i = 0; i < accessBytes; ++i)
                     bytes[i] = static_cast<uint8_t>(value >> (i * 8U));
                 if (mem.writeBytes(address, bytes, accessBytes) != accessBytes) {
+                res.faultAddress = addr;
                     res.stopReason = Aarch64StopReason::MemoryFault;
                     return res;
                 }
@@ -885,6 +890,7 @@ Aarch64RunResult Aarch64Runner::stepOnce(CpuContext& cpu, Memory& mem) {
                 ? cpu.getSp() : cpu.getX((insn >> 5) & 0x1FU)) + imm12 * accessBytes;
             uint8_t bytes[4]{};
             if (mem.readBytes(address, bytes, accessBytes) != accessBytes) {
+                res.faultAddress = addr;
                 res.stopReason = Aarch64StopReason::MemoryFault;
                 return res;
             }
@@ -914,6 +920,7 @@ Aarch64RunResult Aarch64Runner::stepOnce(CpuContext& cpu, Memory& mem) {
         if (isLoad) {
             std::vector<uint8_t> loaded(1U, 0U);
             if (mem.readBytes(addr, loaded.data(), 1U) < 1U) {
+                res.faultAddress = addr;
                 res.stopReason = Aarch64StopReason::MemoryFault;
                 return res;
             }
@@ -921,6 +928,7 @@ Aarch64RunResult Aarch64Runner::stepOnce(CpuContext& cpu, Memory& mem) {
         } else {
             uint8_t b = (rt == 31U) ? 0U : static_cast<uint8_t>(cpu.getX(rt) & 0xFFULL);
             if (mem.writeBytes(addr, &b, 1U) < 1U) {
+                res.faultAddress = addr;
                 res.stopReason = Aarch64StopReason::MemoryFault;
                 return res;
             }
@@ -944,6 +952,7 @@ Aarch64RunResult Aarch64Runner::stepOnce(CpuContext& cpu, Memory& mem) {
         if (isLoad) {
             uint8_t bytes[2]{};
             if (mem.readBytes(address, bytes, sizeof(bytes)) != sizeof(bytes)) {
+                res.faultAddress = addr;
                 res.stopReason = Aarch64StopReason::MemoryFault;
                 return res;
             }
@@ -956,6 +965,7 @@ Aarch64RunResult Aarch64Runner::stepOnce(CpuContext& cpu, Memory& mem) {
                 static_cast<uint8_t>((value >> 8U) & 0xFFU)
             };
             if (mem.writeBytes(address, bytes, sizeof(bytes)) != sizeof(bytes)) {
+                res.faultAddress = addr;
                 res.stopReason = Aarch64StopReason::MemoryFault;
                 return res;
             }
@@ -978,6 +988,7 @@ Aarch64RunResult Aarch64Runner::stepOnce(CpuContext& cpu, Memory& mem) {
         if (isLoad) {
             std::vector<uint8_t> loaded(4U, 0U);
             if (mem.readBytes(addr, loaded.data(), 4U) < 4U) {
+                res.faultAddress = addr;
                 res.stopReason = Aarch64StopReason::MemoryFault;
                 return res;
             }
@@ -986,6 +997,7 @@ Aarch64RunResult Aarch64Runner::stepOnce(CpuContext& cpu, Memory& mem) {
             uint32_t w = (rt == 31U) ? 0U : static_cast<uint32_t>(cpu.getX(rt) & 0xFFFFFFFFULL);
             std::vector<uint8_t> outBytes = writeU32Le(w);
             if (mem.writeBytes(addr, outBytes.data(), outBytes.size()) < outBytes.size()) {
+                res.faultAddress = addr;
                 res.stopReason = Aarch64StopReason::MemoryFault;
                 return res;
             }
@@ -1010,6 +1022,7 @@ Aarch64RunResult Aarch64Runner::stepOnce(CpuContext& cpu, Memory& mem) {
         if (isLoad) {
             std::vector<uint8_t> loaded(8U, 0U);
             if (mem.readBytes(addr, loaded.data(), 8U) < 8U) {
+                res.faultAddress = addr;
                 res.stopReason = Aarch64StopReason::MemoryFault;
                 return res;
             }
@@ -1018,6 +1031,7 @@ Aarch64RunResult Aarch64Runner::stepOnce(CpuContext& cpu, Memory& mem) {
             uint64_t storeVal = (rt == 31U) ? 0ULL : cpu.getX(rt);
             std::vector<uint8_t> outBytes = writeU64Le(storeVal);
             if (mem.writeBytes(addr, outBytes.data(), outBytes.size()) < outBytes.size()) {
+                res.faultAddress = addr;
                 res.stopReason = Aarch64StopReason::MemoryFault;
                 return res;
             }
