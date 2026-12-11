@@ -30,13 +30,14 @@ uint64_t packStick(int32_t x, int32_t y) {
 
 bool readGuestCString(const Memory& mem, uint64_t addr, size_t maxLen, std::string& out) {
     if (maxLen == 0U) return false;
-    std::vector<uint8_t> raw;
-    if (!mem.readBytes(addr, maxLen, raw)) return false;
+    std::vector<uint8_t> raw(maxLen, 0U);
+    size_t read = mem.readBytes(addr, raw.data(), maxLen);
+    if (read == 0U) return false;
     out.clear();
-    out.reserve(raw.size());
-    for (uint8_t ch : raw) {
-        if (ch == 0U) break;
-        out.push_back(static_cast<char>(ch));
+    out.reserve(read);
+    for (size_t i = 0; i < read; ++i) {
+        if (raw[i] == 0U) break;
+        out.push_back(static_cast<char>(raw[i]));
     }
     return !out.empty();
 }
@@ -160,7 +161,16 @@ SvcDispatchOutcome SvcDispatcher::dispatch(uint16_t svcImm, CpuContext& cpu) con
             }
 
             std::vector<uint8_t> data;
-            if (!vfs_->readFile(path, data) || !mem_.writeBytes(dstAddr, data)) {
+            if (!vfs_->readFile(path, data)) {
+                cpu.setX(0, SVC_RESULT_VFS_ERR);
+                cpu.setX(1, 0ULL);
+                out.handled = true;
+                out.resultCode = SVC_RESULT_VFS_ERR;
+                return out;
+            }
+
+            size_t written = data.empty() ? 0U : mem_.writeBytes(dstAddr, data.data(), data.size());
+            if (!data.empty() && written != data.size()) {
                 cpu.setX(0, SVC_RESULT_VFS_ERR);
                 cpu.setX(1, 0ULL);
                 out.handled = true;
