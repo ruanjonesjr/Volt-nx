@@ -66,6 +66,32 @@ uint32_t applyShift32(uint32_t val, uint32_t shiftType, unsigned amount) {
     }
 }
 
+bool decodeLogicalImmediate(bool is64, unsigned n, unsigned immr, unsigned imms, uint64_t& outMask) {
+    if (!is64 && n != 0U) return false;
+    const unsigned combined = (n << 6U) | ((~imms) & 0x3FU);
+    int len = -1;
+    for (int bit = 6; bit >= 0; --bit) {
+        if ((combined & (1U << static_cast<unsigned>(bit))) != 0U) { len = bit; break; }
+    }
+    if (len < 1 || (!is64 && len > 5)) return false;
+    const unsigned levels = (1U << static_cast<unsigned>(len)) - 1U;
+    const unsigned s = imms & levels;
+    const unsigned r = immr & levels;
+    if (s == levels) return false;
+    const unsigned elementBits = 1U << static_cast<unsigned>(len);
+    const uint64_t elementMask = elementBits == 64U ? UINT64_MAX : ((1ULL << elementBits) - 1ULL);
+    const uint64_t ones = s == 63U ? UINT64_MAX : ((1ULL << (s + 1U)) - 1ULL);
+    const unsigned rotate = r % elementBits;
+    const uint64_t rotated = rotate == 0U ? ones
+        : ((ones >> rotate) | (ones << (elementBits - rotate))) & elementMask;
+    const unsigned dataBits = is64 ? 64U : 32U;
+    outMask = 0ULL;
+    for (unsigned shift = 0; shift < dataBits; shift += elementBits)
+        outMask |= rotated << shift;
+    if (!is64) outMask &= 0xFFFFFFFFULL;
+    return true;
+}
+
 uint64_t extractUnsignedBitfield64(uint64_t src, unsigned immr, unsigned imms) {
     immr &= 63U;
     imms &= 63U;
@@ -537,6 +563,37 @@ Aarch64RunResult Aarch64Runner::stepOnce(CpuContext& cpu, Memory& mem) {
             }
         }
 
+        cpu.recordInstruction();
+        cpu.advancePc(4ULL);
+        res.stepsExecuted = 1ULL;
+        return res;
+    }
+
+    // Logical immediate (AND/ORR/EOR/ANDS) with architectural bitmask decoding.
+    if ((insn & 0x1F800000U) == 0x12000000U) {
+        const bool is64 = ((insn >> 31) & 1U) != 0U;
+        const uint32_t opc = (insn >> 29) & 0x3U;
+        const unsigned n = (insn >> 22) & 1U;
+        const unsigned immr = (insn >> 16) & 0x3FU;
+        const unsigned imms = (insn >> 10) & 0x3FU;
+        const size_t rn = static_cast<size_t>((insn >> 5) & 0x1FU);
+        const size_t rd = static_cast<size_t>(insn & 0x1FU);
+        uint64_t immediate = 0ULL;
+        if (!decodeLogicalImmediate(is64, n, immr, imms, immediate)) {
+            res.stopReason = Aarch64StopReason::InvalidInstruction;
+            return res;
+        }
+        const uint64_t source = rn == 31U ? 0ULL : cpu.getX(rn);
+        uint64_t result = 0ULL;
+        if (opc == 0U || opc == 3U) result = source & immediate;
+        else if (opc == 1U) result = source | immediate;
+        else result = source ^ immediate;
+        if (!is64) result &= 0xFFFFFFFFULL;
+        if (opc == 3U) {
+            if (is64) updateLogicFlags64(cpu.nzcv(), result);
+            else updateLogicFlags32(cpu.nzcv(), static_cast<uint32_t>(result));
+        }
+        if (!(opc == 3U && rd == 31U)) cpu.setX(rd, result);
         cpu.recordInstruction();
         cpu.advancePc(4ULL);
         res.stepsExecuted = 1ULL;
