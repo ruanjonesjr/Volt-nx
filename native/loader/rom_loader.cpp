@@ -368,7 +368,54 @@ bool loadMainExecutable(
         return true;
     }
 
-    // NRO and encrypted NCA content are intentionally not interpreted as NSO.
+    // A plaintext Program NCA can expose its ExeFS as a PFS0 section.
+    // readNcaHeader/inspectRomFile already index those files with absolute
+    // container offsets; encrypted sections are deliberately absent from this
+    // list and are never treated as executable bytes.
+    std::vector<const NcaProgramFile*> ncaCandidates;
+    for (const NcaInfo& nca : rom.ncaEntries) {
+        if (!nca.recognized || nca.contentType != NcaContentType::Program) continue;
+        for (const NcaProgramFile& programFile : nca.programFiles) {
+            if (programFile.kind == NcaProgramFileKind::MainExecutable ||
+                programFile.kind == NcaProgramFileKind::NsoModule) {
+                ncaCandidates.push_back(&programFile);
+            }
+        }
+    }
+    std::stable_sort(ncaCandidates.begin(), ncaCandidates.end(),
+        [](const NcaProgramFile* a, const NcaProgramFile* b) {
+            return a->kind == NcaProgramFileKind::MainExecutable &&
+                   b->kind != NcaProgramFileKind::MainExecutable;
+        });
+    if (!ncaCandidates.empty()) {
+        std::ifstream ncaInput(path, std::ios::binary);
+        if (!ncaInput.is_open()) return false;
+        for (const NcaProgramFile* candidate : ncaCandidates) {
+            if (candidate->size < 0x6C ||
+                candidate->size > static_cast<uint64_t>(std::numeric_limits<size_t>::max()) ||
+                candidate->offset > rom.sizeBytes ||
+                candidate->size > rom.sizeBytes - candidate->offset ||
+                candidate->offset > static_cast<uint64_t>(std::numeric_limits<std::streamoff>::max()) ||
+                candidate->size > static_cast<uint64_t>(std::numeric_limits<std::streamsize>::max())) {
+                continue;
+            }
+            ncaInput.clear();
+            ncaInput.seekg(static_cast<std::streamoff>(candidate->offset), std::ios::beg);
+            std::vector<uint8_t> bytes(static_cast<size_t>(candidate->size));
+            if (!ncaInput.read(reinterpret_cast<char*>(bytes.data()),
+                               static_cast<std::streamsize>(bytes.size()))) continue;
+            NsoHeaderInfo nsoInfo;
+            if (!NsoLoader::parseHeader(bytes, nsoInfo) ||
+                !NsoLoader::mapIntoMemory(bytes, dstAddr, mem, &nsoInfo)) continue;
+            if (outEntryName) *outEntryName = "NCA/ExeFS:" + candidate->name;
+            if (outLoadedBytes) *outLoadedBytes = static_cast<size_t>(nsoInfo.textSize) +
+                static_cast<size_t>(nsoInfo.roSize) + static_cast<size_t>(nsoInfo.dataSize);
+            if (outEntryPoint) *outEntryPoint = dstAddr + nsoInfo.textMemOffset;
+            return true;
+        }
+    }
+
+    // NRO and encrypted NCA payloads are not interpreted as NSO.
     return false;
 }
 
