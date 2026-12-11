@@ -1007,6 +1007,29 @@ int main() {
         assert(cpu.getX(5) == 0x1122334455667788ULL);
     }
 
+
+    // 34. AArch64 MADD/MSUB and UDIV/SDIV arithmetic.
+    {
+        const uint64_t mathPc = 0x100F7000ULL;
+        std::vector<uint8_t> program;
+        pushWordLe(program, 0x9B021023U); // MADD X3, X1, X2, X4
+        pushWordLe(program, 0x9B029025U); // MSUB X5, X1, X2, X4
+        pushWordLe(program, 0x9AC20866U); // UDIV X6, X3, X2
+        pushWordLe(program, 0x9AC20CA7U); // SDIV X7, X5, X2
+        pushWordLe(program, 0xD4000301U); // SVC exit
+        assert(mem.writeBytes(mathPc, program));
+        cpu.reset(mathPc, 0x100FF000ULL);
+        cpu.setX(1, 3ULL);
+        cpu.setX(2, 4ULL);
+        cpu.setX(4, 5ULL);
+        EmulatorLoopResult mathRes = emuLoop.run(cpu, mem, 16ULL, 1ULL);
+        assert(mathRes.stopReason == EmulatorStopReason::ExitedByGuest);
+        assert(cpu.getX(3) == 17ULL);
+        assert(cpu.getX(5) == 0xFFFFFFFFFFFFFFF9ULL);
+        assert(cpu.getX(6) == 4ULL);
+        assert(cpu.getX(7) == 0xFFFFFFFFFFFFFFFFULL);
+    }
+
     std::cout << "volt_nx_test OK | " << timer.summary() << "\n";
     return 0;
 }
