@@ -100,7 +100,9 @@ Java_com_voltnx_MainActivity_nativeRunRom(JNIEnv* env, jobject, jstring jRomPath
         std::string reason = "ROM reconhecida (" + rom.format + "), mas nenhum executável NSO/NRO independente foi encontrado. "
             "Este build ainda não decodifica/descriptografa NCA nem monta ExeFS; o jogo não foi iniciado. "
             "Entry: " + (entryName.empty() ? std::string("nenhuma") : entryName) +
-            " | NCA=" + std::to_string(rom.ncaCount) + " | " + formatSizeHuman(rom.sizeBytes);
+            " | NCA=" + std::to_string(rom.ncaCount) +
+            " | candidatos em NCA=" + [&rom]() { size_t count=0; for (const auto& nca : rom.ncaEntries) count += nca.programFiles.size(); return std::to_string(count); }() +
+            " | " + formatSizeHuman(rom.sizeBytes);
         return env->NewStringUTF(reason.c_str());
     }
 

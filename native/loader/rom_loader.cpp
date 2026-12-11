@@ -168,6 +168,16 @@ RomInfo inspectRomFile(const std::string& path) {
                                             indexed.offset = entry.offset;
                                             indexed.size = entry.size;
                                             section.filesystemEntries.push_back(std::move(indexed));
+                                            const NcaProgramFileKind kind = classifyNcaProgramFile(entry.name);
+                                            if (kind != NcaProgramFileKind::None) {
+                                                NcaProgramFile candidate;
+                                                candidate.kind = kind;
+                                                candidate.sectionIndex = section.index;
+                                                candidate.name = entry.name;
+                                                candidate.offset = entry.offset;
+                                                candidate.size = entry.size;
+                                                nca.programFiles.push_back(std::move(candidate));
+                                            }
                                         }
                                         section.status = "PartitionFS analisado; " +
                                             std::to_string(section.filesystemEntries.size()) +

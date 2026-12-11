@@ -18,6 +18,15 @@ std::string hexBytes(const uint8_t* p,size_t n) {
 }
 }
 
+
+NcaProgramFileKind classifyNcaProgramFile(const std::string& name) {
+    if (name == "main") return NcaProgramFileKind::MainExecutable;
+    if (name == "main.npdm") return NcaProgramFileKind::ProcessMetadata;
+    if (name.size() >= 4 && name.compare(name.size()-4, 4, ".nso") == 0)
+        return NcaProgramFileKind::NsoModule;
+    return NcaProgramFileKind::None;
+}
+
 std::string ncaFsTypeName(NcaFsType type) {
     switch(type) {
         case NcaFsType::RomFs: return "RomFS";
