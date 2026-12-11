@@ -8,17 +8,22 @@ set(VOLT_CORE_SOURCES
     native/core/memory.cpp
     native/core/memory_map.cpp
     native/core/logger.cpp
+    native/core/emulator_loop.cpp
+    native/core/emulator_diagnostics.cpp
     native/cpu/aarch64_decoder.cpp
     native/cpu/aarch64_executor.cpp
     native/cpu/svc.cpp
     native/cpu/svc_table.cpp
     native/hle/service_manager.cpp
+    native/hle/svc_dispatcher.cpp
     native/hle/hid_input.cpp
     native/hle/system_timer.cpp
     native/gpu/gpu_state.cpp
     native/gpu/gpu_cmd_parser.cpp
     native/gpu/gpu_cmd_queue.cpp
+    native/loader/lz4_decode.cpp
     native/loader/nso_loader.cpp
+    native/loader/rom_loader.cpp
     native/loader/vfs_archive.cpp
     native/vulkan/vk_context.cpp
 )
