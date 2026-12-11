@@ -25,6 +25,7 @@
 #include "emulator_loop.h"
 #include "aarch64_runner.h"
 #include "cpu_context.h"
+#include "scheduler.h"
 
 static void pushWordLe(std::vector<uint8_t>& out, uint32_t value) {
     out.push_back(static_cast<uint8_t>(value));
