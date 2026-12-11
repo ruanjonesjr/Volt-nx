@@ -17,6 +17,8 @@ public:
 
     bool inBounds(uint64_t addr, size_t size) const;
     bool isRegionAvailable(uint64_t base, size_t regionSize) const;
+    bool isMapped(uint64_t base, size_t regionSize) const;
+    bool isExecutable(uint64_t address, size_t instructionSize = 4) const;
     uint32_t read32(uint64_t addr) const;
     void write32(uint64_t addr, uint32_t val);
 
@@ -29,7 +31,9 @@ public:
     size_t size() const { return data_.size(); }
     size_t capacity() const { return data_.size(); }
 
-    void mapRegion(uint64_t base, size_t regionSize, const std::string& label = "", bool executable = false);
+    bool mapRegion(uint64_t base, size_t regionSize, const std::string& label = "", bool executable = false);
+    size_t checkpoint() const { return regions_.size(); }
+    void rollback(size_t checkpoint);
     const std::vector<MappedRegion>& regions() const { return regions_; }
 
 private:
