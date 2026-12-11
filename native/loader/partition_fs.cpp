@@ -1,6 +1,8 @@
 #include "partition_fs.h"
 #include <algorithm>
 #include <array>
+#include <cstring>
+#include <utility>
 #include <limits>
 #include <istream>
 #include <vector>
@@ -65,7 +67,7 @@ bool readPartitionFs(std::istream& stream,uint64_t regionOffset,
         out.status="Tabela PartitionFS incompleta";
         return false;
     }
-    const uint8_t* strings=table.data()+static_cast<size_t>(entriesBytes);
+    const uint8_t* strings = stringsSize ? table.data()+static_cast<size_t>(entriesBytes) : nullptr;
     out.entryCount=count;
     out.entries.reserve(count);
     for(uint32_t i=0;i<count;i++) {
