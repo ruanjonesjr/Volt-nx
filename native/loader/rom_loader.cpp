@@ -1,6 +1,7 @@
 #include "rom_loader.h"
 #include "logger.h"
 #include "memory.h"
+#include "partition_fs.h"
 #include <algorithm>
 #include <cstring>
 #include <fstream>
@@ -136,6 +137,30 @@ RomInfo inspectRomFile(const std::string& path) {
                         ++info.ncaCount;
                         NcaInfo nca;
                         if (readNcaHeader(f, pe.offset, fSize, nca)) {
+                            // Connect the NCA section table to the plaintext PFS0 reader.
+                            // Encrypted sections are reported as unavailable, never guessed as executables.
+                            for (auto& section : nca.sections) {
+                                if (!section.present || section.offset > fSize ||
+                                    section.size > fSize - section.offset) continue;
+                                const uint64_t absolute = pe.offset + section.offset;
+                                if (absolute < pe.offset) continue;
+                                char magic[4]{};
+                                f.clear();
+                                f.seekg(static_cast<std::streamoff>(absolute), std::ios::beg);
+                                if (!f.read(magic, sizeof(magic))) continue;
+                                if (std::memcmp(magic, "PFS0", 4) == 0) {
+                                    PartitionFsInfo pfs;
+                                    if (readPartitionFs(f, absolute, section.size, pfs)) {
+                                        section.filesystemParsed = true;
+                                        section.filesystemEntryCount = pfs.entryCount;
+                                        section.status = "PartitionFS analisado; entradas indexadas";
+                                    } else {
+                                        section.status = pfs.status;
+                                    }
+                                } else {
+                                    section.status = "Seção identificada; conteúdo não está em PFS0 legível";
+                                }
+                            }
                             info.ncaEntries.push_back(nca);
                         } else {
                             nca.fileOffset = pe.offset;

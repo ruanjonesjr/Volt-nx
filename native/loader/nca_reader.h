@@ -25,6 +25,8 @@ struct NcaSectionInfo {
     NcaFsType fsType = NcaFsType::Unknown;
     std::string fsTypeName;
     std::string status;
+    bool filesystemParsed = false;
+    uint32_t filesystemEntryCount = 0;
 };
 
 struct NcaInfo {
