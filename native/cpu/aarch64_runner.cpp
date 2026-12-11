@@ -2,6 +2,7 @@
 #include "cpu_context.h"
 #include "memory.h"
 #include <vector>
+#include <limits>
 
 namespace {
 int64_t signExtend64(uint64_t val, unsigned bits) {
@@ -624,7 +625,7 @@ Aarch64RunResult Aarch64Runner::stepOnce(CpuContext& cpu, Memory& mem) {
                 else {
                     const int64_t dividend = static_cast<int64_t>(lhs);
                     const int64_t divisor = static_cast<int64_t>(rhs);
-                    result = (dividend == INT64_MIN && divisor == -1)
+                    result = (dividend == std::numeric_limits<int64_t>::min() && divisor == -1)
                         ? lhs : static_cast<uint64_t>(dividend / divisor);
                 }
             } else {
@@ -636,7 +637,7 @@ Aarch64RunResult Aarch64Runner::stepOnce(CpuContext& cpu, Memory& mem) {
                     else {
                         const int32_t signedDividend = static_cast<int32_t>(dividend);
                         const int32_t signedDivisor = static_cast<int32_t>(divisor);
-                        quotient = (signedDividend == INT32_MIN && signedDivisor == -1)
+                        quotient = (signedDividend == std::numeric_limits<int32_t>::min() && signedDivisor == -1)
                             ? dividend : static_cast<uint32_t>(signedDividend / signedDivisor);
                     }
                 }
