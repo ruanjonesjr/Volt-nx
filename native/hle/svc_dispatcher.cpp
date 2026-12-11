@@ -7,6 +7,7 @@
 #include "memory.h"
 #include "nso_loader.h"
 #include "service_manager.h"
+#include "scheduler.h"
 #include "system_timer.h"
 #include "vfs_archive.h"
 #include <algorithm>
@@ -50,14 +51,16 @@ SvcDispatcher::SvcDispatcher(ServiceManager& services,
                              SystemTimer* timer,
                              GpuCmdQueue* gpuQueue,
                              GpuState* gpuState,
-                             const VfsArchive* vfs)
+                             const VfsArchive* vfs,
+                             HleScheduler* scheduler)
     : services_(services),
       hid_(hid),
       mem_(mem),
       timer_(timer),
       gpuQueue_(gpuQueue),
       gpuState_(gpuState),
-      vfs_(vfs) {}
+      vfs_(vfs),
+      scheduler_(scheduler) {}
 
 SvcDispatchOutcome SvcDispatcher::dispatch(uint16_t svcImm, CpuContext& cpu) const {
     SvcDispatchOutcome out{};
@@ -253,10 +256,52 @@ SvcDispatchOutcome SvcDispatcher::dispatch(uint16_t svcImm, CpuContext& cpu) con
             return out;
         }
 
-        // Thread scheduling and virtual-memory remapping are not implemented yet.
-        // Report them as unsupported instead of returning fake successful handles.
-        case SVC_CREATE_THREAD:
-        case SVC_START_THREAD:
+        case SVC_CREATE_THREAD: {
+            const uint64_t entryPc = cpu.getX(1);
+            const uint64_t argument = cpu.getX(2);
+            const uint64_t stackTop = cpu.getX(3);
+            const int priority = static_cast<int>(std::min<uint64_t>(cpu.getX(4), 63ULL));
+            if (scheduler_ == nullptr || entryPc == 0ULL || stackTop == 0ULL) {
+                cpu.setX(0, SVC_RESULT_UNHANDLED);
+                cpu.setX(1, 0ULL);
+                out.handled = false;
+                out.resultCode = SVC_RESULT_UNHANDLED;
+                return out;
+            }
+            CpuContext child;
+            child.reset(entryPc, stackTop);
+            child.setX(0, argument);
+            const uint32_t handle = scheduler_->spawnThread("guest-thread-" +
+                std::to_string(scheduler_->threadCount() + 1U), child, priority);
+            if (handle == 0U) {
+                cpu.setX(0, SVC_RESULT_MEM_FAULT);
+                cpu.setX(1, 0ULL);
+                out.handled = true;
+                out.resultCode = SVC_RESULT_MEM_FAULT;
+                return out;
+            }
+            cpu.setX(0, SVC_RESULT_OK);
+            cpu.setX(1, handle);
+            out.handled = true;
+            out.resultCode = SVC_RESULT_OK;
+            return out;
+        }
+
+        case SVC_START_THREAD: {
+            const uint32_t handle = static_cast<uint32_t>(cpu.getX(0));
+            if (scheduler_ == nullptr || !scheduler_->startThread(handle)) {
+                cpu.setX(0, SVC_RESULT_NOT_FOUND);
+                out.handled = true;
+                out.resultCode = SVC_RESULT_NOT_FOUND;
+                return out;
+            }
+            cpu.setX(0, SVC_RESULT_OK);
+            out.handled = true;
+            out.resultCode = SVC_RESULT_OK;
+            return out;
+        }
+
+        // Address-space remapping and synchronization objects remain unsupported.
         case SVC_SET_MEMORY_ATTRIBUTE:
         case SVC_MAP_MEMORY:
         case SVC_QUERY_MEMORY:
