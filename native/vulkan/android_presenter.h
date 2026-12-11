@@ -31,6 +31,7 @@ private:
     bool selectDeviceAndQueue();
     bool createSwapchain();
     bool createRenderResources();
+    bool recreateSwapchain();
     bool recordClearCommand(uint32_t imageIndex, uint32_t clearColorRgba);
     void destroySwapchainResources();
     void setError(const char* operation, VkResult result);

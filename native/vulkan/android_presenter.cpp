@@ -338,10 +338,18 @@ bool AndroidVulkanPresenter::renderFrame(uint32_t clearColorRgba) {
     if (result != VK_SUCCESS) { setError("vkWaitForFences", result); return false; }
     uint32_t imageIndex = 0;
     result = acquireNextImage_(device_, swapchain_, UINT64_MAX, imageAvailable_, VK_NULL_HANDLE, &imageIndex);
-    if (result == VK_ERROR_OUT_OF_DATE_KHR) { status_ = "Swapchain desatualizada; aguardando recriação"; return false; }
+    if (result == VK_ERROR_OUT_OF_DATE_KHR) {
+        status_ = "Swapchain desatualizada; recriando recursos";
+        recreateSwapchain();
+        return false;
+    }
     if (result != VK_SUCCESS && result != VK_SUBOPTIMAL_KHR) { setError("vkAcquireNextImageKHR", result); return false; }
     if (!recordClearCommand(imageIndex, clearColorRgba)) return false;
-    vkResetFences(device_, 1, &frameFence_);
+    result = vkResetFences(device_, 1, &frameFence_);
+    if (result != VK_SUCCESS) {
+        setError("vkResetFences", result);
+        return false;
+    }
     VkPipelineStageFlags waitStage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
     VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
     submit.waitSemaphoreCount = 1; submit.pWaitSemaphores = &imageAvailable_;
@@ -355,19 +363,54 @@ bool AndroidVulkanPresenter::renderFrame(uint32_t clearColorRgba) {
     present.swapchainCount = 1; present.pSwapchains = &swapchain_;
     present.pImageIndices = &imageIndex;
     result = queuePresent_(queue_, &present);
-    if (result != VK_SUCCESS && result != VK_SUBOPTIMAL_KHR) { setError("vkQueuePresentKHR", result); return false; }
+    if (result == VK_ERROR_OUT_OF_DATE_KHR || result == VK_SUBOPTIMAL_KHR) {
+        ++presentedFrames_;
+        status_ = "Swapchain alterada durante apresentação; recriando recursos";
+        recreateSwapchain();
+        return false;
+    }
+    if (result != VK_SUCCESS) { setError("vkQueuePresentKHR", result); return false; }
     ++presentedFrames_;
     status_ = "Quadro Vulkan apresentado #" + std::to_string(presentedFrames_);
     return true;
 }
 
-bool AndroidVulkanPresenter::resize(uint32_t width, uint32_t height) {
-    width_ = std::max(1U, width); height_ = std::max(1U, height);
-    if (!window_) return false;
-    ANativeWindow_setBuffersGeometry(window_, static_cast<int32_t>(width_),
-                                     static_cast<int32_t>(height_), WINDOW_FORMAT_RGBA_8888);
-    status_ = "Tamanho da Surface atualizado; recriação da swapchain necessária";
+bool AndroidVulkanPresenter::recreateSwapchain() {
+    if (!device_ || !surface_) {
+        status_ = "Não é possível recriar a swapchain sem dispositivo e Surface";
+        return false;
+    }
+    VkResult result = vkDeviceWaitIdle(device_);
+    if (result != VK_SUCCESS) {
+        setError("vkDeviceWaitIdle(recriar swapchain)", result);
+        return false;
+    }
+    destroySwapchainResources();
+    if (!createSwapchain() || !createRenderResources()) {
+        const std::string previousError = status_;
+        destroySwapchainResources();
+        status_ = "Falha ao recriar swapchain: " + previousError;
+        return false;
+    }
+    status_ = "Swapchain Android recriada";
     return true;
+}
+
+bool AndroidVulkanPresenter::resize(uint32_t width, uint32_t height) {
+    width_ = std::max(1U, width);
+    height_ = std::max(1U, height);
+    if (!window_) {
+        status_ = "Resize ignorado: janela Android indisponível";
+        return false;
+    }
+    const int geometryResult = ANativeWindow_setBuffersGeometry(
+        window_, static_cast<int32_t>(width_), static_cast<int32_t>(height_),
+        WINDOW_FORMAT_RGBA_8888);
+    if (geometryResult < 0) {
+        status_ = "ANativeWindow_setBuffersGeometry falhou durante resize";
+        return false;
+    }
+    return recreateSwapchain();
 }
 
 void AndroidVulkanPresenter::destroySwapchainResources() {
