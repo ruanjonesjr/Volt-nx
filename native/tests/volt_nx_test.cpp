@@ -132,6 +132,27 @@ int main() {
     assert(loopRes.lastSvcImm == SVC_EXIT_THREAD);
     assert(cpu.getX(1) == 3ULL);
 
+    // Runtime faults retain the guest address through the unified execution loop.
+    {
+        const uint64_t faultCode = 0x1000B800ULL;
+        std::vector<uint8_t> faultProgram;
+        pushWordLe(faultProgram, 0xB9400020U); // LDR W0, [X1]
+        assert(mem.writeBytes(faultCode, faultProgram));
+        cpu.reset(faultCode, 0x1000F000ULL);
+        const uint64_t badGuestAddress = static_cast<uint64_t>(mem.size()) + 0x40ULL;
+        cpu.setX(1, badGuestAddress);
+        EmulatorLoopResult faultResult = emuLoop.run(cpu, mem, 4ULL, 1ULL);
+        assert(faultResult.stopReason == EmulatorStopReason::MemoryFault);
+        assert(faultResult.faultAddress == badGuestAddress);
+        assert(cpu.getPc() == faultCode); // faulting instruction is not retired
+    }
+    {
+        cpu.reset(0x1000B801ULL, 0x1000F000ULL); // AArch64 PC must be 4-byte aligned.
+        Aarch64RunResult alignmentFault = runner.stepOnce(cpu, mem);
+        assert(alignmentFault.stopReason == Aarch64StopReason::MemoryFault);
+        assert(alignmentFault.faultAddress == 0x1000B801ULL);
+    }
+
 
     // 9. LDR / STR 64-bit unsigned immediate in guest memory
     const uint64_t dataAddr = 0x1000C000ULL;
