@@ -1,5 +1,8 @@
 #include <cassert>
 #include <iostream>
+#include <sstream>
+#include <string>
+#include "partition_fs.h"
 #include "cpu.h"
 #include "memory.h"
 #include "aarch64_decoder.h"
@@ -459,6 +462,31 @@ int main() {
     assert(adrRes.stopReason == EmulatorStopReason::ExitedByGuest);
     assert(cpu.getX(0) == adrProgAddr + 12ULL);
     assert(cpu.getX(1) == ((adrProgAddr & ~0xFFFULL) + 0x1000ULL));
+
+    // 23. PartitionFS/PFS0 parser: bounded metadata and file range.
+    {
+        std::vector<uint8_t> pfs;
+        auto put32=[&](uint32_t v){ for(int i=0;i<4;i++) pfs.push_back(static_cast<uint8_t>(v>>(i*8))); };
+        auto put64=[&](uint64_t v){ for(int i=0;i<8;i++) pfs.push_back(static_cast<uint8_t>(v>>(i*8))); };
+        pfs.insert(pfs.end(),{'P','F','S','0'});
+        put32(1); put32(5); put32(0);
+        put64(0); put64(4); put32(0); put32(0);
+        pfs.insert(pfs.end(),{'m','a','i','n',0});
+        pfs.insert(pfs.end(),{'T','E','S','T'});
+        std::string raw(reinterpret_cast<const char*>(pfs.data()),pfs.size());
+        std::istringstream pfsStream(raw,std::ios::binary);
+        PartitionFsInfo pfsInfo;
+        assert(readPartitionFs(pfsStream,0,pfs.size(),pfsInfo));
+        assert(pfsInfo.valid && pfsInfo.entryCount==1);
+        assert(pfsInfo.entries[0].name=="main");
+        assert(pfsInfo.entries[0].offset==pfs.size()-4);
+        assert(pfsInfo.entries[0].size==4);
+
+        // Truncated declared region must be rejected.
+        std::istringstream shortStream(raw,std::ios::binary);
+        PartitionFsInfo shortInfo;
+        assert(!readPartitionFs(shortStream,0,pfs.size()-2,shortInfo));
+    }
 
     std::cout << "volt_nx_test OK | " << timer.summary() << "\n";
     return 0;
