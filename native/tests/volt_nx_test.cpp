@@ -735,6 +735,46 @@ int main() {
       b[0x24]=0xff;b[0x25]=0xff;b[0x26]=0xff;b[0x27]=0x7f;assert(!NroLoader::parseHeader(b,h));
     }
 
+    // 27b. End-to-end homebrew smoke test: map a synthetic NRO and execute its entry point.
+    {
+        std::vector<uint8_t> homebrew(0x58, 0U);
+        homebrew[0x10] = 'N'; homebrew[0x11] = 'R';
+        homebrew[0x12] = 'O'; homebrew[0x13] = '0';
+        auto setNro32 = [&](size_t offset, uint32_t value) {
+            for (size_t i = 0; i < 4; ++i)
+                homebrew[offset + i] = static_cast<uint8_t>(value >> (i * 8U));
+        };
+        setNro32(0x18, 0x58U); // image size
+        setNro32(0x20, 0x50U); // text offset
+        setNro32(0x24, 8U);    // text size
+        setNro32(0x28, 0x58U); // empty RO segment
+        setNro32(0x2C, 0U);
+        setNro32(0x30, 0x58U); // empty data segment
+        setNro32(0x34, 0U);
+        setNro32(0x38, 0U);    // no BSS
+        const uint32_t movzX0_42 = 0xD2854000U;
+        const uint32_t exitThreadSvc = 0xD4000301U;
+        for (size_t i = 0; i < 4; ++i) {
+            homebrew[0x50 + i] = static_cast<uint8_t>(movzX0_42 >> (i * 8U));
+            homebrew[0x54 + i] = static_cast<uint8_t>(exitThreadSvc >> (i * 8U));
+        }
+
+        Memory homebrewMemory(0x10000U);
+        constexpr uint64_t loadBase = 0x1000U;
+        NroHeaderInfo homebrewInfo;
+        assert(NroLoader::mapIntoMemory(homebrew, loadBase, homebrewMemory, &homebrewInfo));
+        assert(homebrewInfo.textOffset == 0x50U);
+        Cpu homebrewCpu;
+        homebrewCpu.reset(loadBase + homebrewInfo.textOffset, 0xF000U);
+        SvcDispatcher homebrewSvc(services, hid, homebrewMemory, &timer, &queue, &gpu, &vfs);
+        EmulatorLoop homebrewLoop(runner, homebrewSvc, &timer);
+        EmulatorLoopResult homebrewResult = homebrewLoop.run(homebrewCpu, homebrewMemory, 8ULL);
+        assert(homebrewResult.stopReason == EmulatorStopReason::ExitedByGuest);
+        assert(homebrewResult.totalSteps == 2ULL);
+        assert(homebrewResult.lastSvcImm == SVC_EXIT_THREAD);
+        assert(homebrewCpu.getX(0) == 42ULL);
+    }
+
     // 28. 16-bit STRH/LDRH unsigned-immediate round trip.
     {
         const uint64_t halfAddr = 0x1000F400ULL;
