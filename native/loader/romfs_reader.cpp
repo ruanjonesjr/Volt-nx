@@ -4,6 +4,7 @@
 #include <istream>
 #include <limits>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -98,7 +99,7 @@ bool readRomFs(std::istream& stream,uint64_t regionOffset,uint64_t regionSize,Ro
                 out.status="Falha ao ler nome de arquivo RomFS"; out.files.clear(); return false;
             }
             RomFsFile item;
-            item.name.assign(reinterpret_cast<const char*>(name.data()),name.size());
+            if(!name.empty()) item.name.assign(reinterpret_cast<const char*>(name.data()),name.size());
             item.offset=fileDataBase+dataRel; item.size=dataSize;
             out.files.push_back(std::move(item));
             current=sibling;
