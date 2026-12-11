@@ -179,7 +179,7 @@ bool loadPfs0EntryToMemory(
     if (!rom.ok || entryIndex >= rom.pfs0Entries.size()) return false;
 
     const Pfs0Entry& e = rom.pfs0Entries[entryIndex];
-    if (e.size == 0 || e.offset + e.size > rom.sizeBytes) return false;
+    if (e.size == 0 || e.offset > rom.sizeBytes || e.size > rom.sizeBytes - e.offset) return false;
     if (!mem.inBounds(dstAddr, static_cast<size_t>(std::min<uint64_t>(e.size, mem.size())))) return false;
 
     if (dstAddr >= mem.size()) return false;
@@ -211,14 +211,18 @@ bool loadMainExecutable(
     if (outLoadedBytes) *outLoadedBytes = 0;
     if (!rom.ok || rom.pfs0Entries.empty()) return false;
 
-    size_t chosen = 0;
+    size_t chosen = rom.pfs0Entries.size();
     for (size_t i = 0; i < rom.pfs0Entries.size(); ++i) {
         const std::string& n = rom.pfs0Entries[i].name;
-        if (n == "main" || n == "rtld" || n.find(".nso") != std::string::npos || n.find(".nro") != std::string::npos) {
+        const bool isNso = n.size() >= 4 && n.compare(n.size() - 4, 4, ".nso") == 0;
+        const bool isNro = n.size() >= 4 && n.compare(n.size() - 4, 4, ".nro") == 0;
+        if (n == "main" || isNso || isNro) {
             chosen = i;
             break;
         }
     }
+    // Never treat the first NCA/container entry as machine code.
+    if (chosen == rom.pfs0Entries.size()) return false;
 
     size_t bytes = 0;
     if (!loadPfs0EntryToMemory(path, rom, chosen, mem, dstAddr, &bytes)) {
