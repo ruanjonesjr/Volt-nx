@@ -1062,7 +1062,14 @@ int main() {
         const uint32_t high = scheduler.spawnThread("high", 0x2000U, 10);
         const uint32_t peer = scheduler.spawnThread("peer", 0x3000U, 10);
         assert(low != 0U && high != 0U && peer != 0U);
+        assert(scheduler.findThread(low)->state == ThreadState::Created);
+        assert(!scheduler.startThread(999U));
+        assert(scheduler.startThread(low));
+        assert(scheduler.startThread(high));
+        assert(scheduler.startThread(peer));
+        assert(!scheduler.startThread(high));
         assert(scheduler.spawnThread("", 0x4000U, 1) == 0U);
+        assert(!scheduler.setWaiting(low, true) == false);
         scheduler.tick();
         assert(scheduler.activeThreadId() == high);
         assert(scheduler.findThread(high)->slicesRan == 1U);

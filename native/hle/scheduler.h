@@ -3,7 +3,7 @@
 #include <string>
 #include <vector>
 
-enum class ThreadState { Ready, Running, Waiting, Terminated };
+enum class ThreadState { Created, Ready, Running, Waiting, Terminated };
 
 struct EmulatedThread {
     uint32_t id = 0;

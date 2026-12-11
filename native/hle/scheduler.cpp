@@ -3,10 +3,10 @@
 #include <sstream>
 
 uint32_t HleScheduler::spawnThread(const std::string& name, uint64_t entryPc, int priority) {
-    if (name.empty() || entryPc == 0ULL) return 0U;
+    if (name.empty() || entryPc == 0ULL || (!threads_.empty() && threads_.back().id == UINT32_MAX)) return 0U;
     const uint32_t id = threads_.empty() ? 1U : threads_.back().id + 1U;
     threads_.push_back(EmulatedThread{id, name, entryPc,
-        std::clamp(priority, 0, 63), ThreadState::Ready, 0});
+        std::clamp(priority, 0, 63), ThreadState::Created, 0});
     return id;
 }
 
@@ -19,14 +19,15 @@ const EmulatedThread* HleScheduler::findThread(uint32_t id) const {
 bool HleScheduler::startThread(uint32_t id) {
     auto it = std::find_if(threads_.begin(), threads_.end(),
         [id](const EmulatedThread& t) { return t.id == id; });
-    if (it == threads_.end() || it->state != ThreadState::Ready) return false;
+    if (it == threads_.end() || it->state != ThreadState::Created) return false;
+    it->state = ThreadState::Ready;
     return true;
 }
 
 bool HleScheduler::setWaiting(uint32_t id, bool waiting) {
     auto it = std::find_if(threads_.begin(), threads_.end(),
         [id](const EmulatedThread& t) { return t.id == id; });
-    if (it == threads_.end() || it->state == ThreadState::Terminated) return false;
+    if (it == threads_.end() || it->state == ThreadState::Created || it->state == ThreadState::Terminated) return false;
     if (it->state == ThreadState::Running) it->state = ThreadState::Ready;
     it->state = waiting ? ThreadState::Waiting : ThreadState::Ready;
     return true;
