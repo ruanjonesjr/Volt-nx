@@ -211,6 +211,42 @@ int main() {
     assert(cpu.getX(1) == 77ULL);
 
 
+    // 11b. CBZ and TBNZ branch execution.
+    {
+        const uint64_t branchAddr = 0x1000E500ULL;
+        std::vector<uint8_t> branchCode;
+        pushWordLe(branchCode, 0xD2800000U); // MOVZ X0, #0
+        pushWordLe(branchCode, 0xB4000040U); // CBZ X0, +8
+        pushWordLe(branchCode, 0xD2800C61U); // skipped: MOVZ X1, #99
+        pushWordLe(branchCode, 0xD28009A1U); // target: MOVZ X1, #77
+        pushWordLe(branchCode, 0xD2800102U); // MOVZ X2, #8
+        pushWordLe(branchCode, 0x37180040U); // TBNZ X0? bit3 is zero, not taken
+        pushWordLe(branchCode, 0xD2800003U); // MOVZ X3, #0
+        pushWordLe(branchCode, 0xD4000301U); // SVC exit
+        assert(mem.writeBytes(branchAddr, branchCode));
+        cpu.reset(branchAddr, 0x1000F000ULL);
+        EmulatorLoopResult branchRes = emuLoop.run(cpu, mem, 24ULL, 1ULL);
+        assert(branchRes.stopReason == EmulatorStopReason::ExitedByGuest);
+        assert(cpu.getX(1) == 77ULL);
+        assert(cpu.getX(2) == 8ULL);
+    }
+
+    // 11c. TBNZ takes the branch when the selected bit is set.
+    {
+        const uint64_t branchAddr = 0x1000E580ULL;
+        std::vector<uint8_t> branchCode;
+        pushWordLe(branchCode, 0xD2800100U); // MOVZ X0, #8
+        pushWordLe(branchCode, 0x37180040U); // TBNZ X0, #3, +8
+        pushWordLe(branchCode, 0xD2800C61U); // skipped: MOVZ X1, #99
+        pushWordLe(branchCode, 0xD28009A1U); // target: MOVZ X1, #77
+        pushWordLe(branchCode, 0xD4000301U); // SVC exit
+        assert(mem.writeBytes(branchAddr, branchCode));
+        cpu.reset(branchAddr, 0x1000F000ULL);
+        EmulatorLoopResult branchRes = emuLoop.run(cpu, mem, 16ULL, 1ULL);
+        assert(branchRes.stopReason == EmulatorStopReason::ExitedByGuest);
+        assert(cpu.getX(1) == 77ULL);
+    }
+
     // 12. SVC_VFS_READ_FILE (0x06) & SVC_MAP_NSO_FROM_VFS (0x07)
     const char nsoPath[] = "exefs/main.nso";
     const uint64_t nsoPathAddr = 0x10009400ULL;

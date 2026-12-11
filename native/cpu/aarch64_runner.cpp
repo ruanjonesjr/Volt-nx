@@ -231,6 +231,40 @@ Aarch64RunResult Aarch64Runner::stepOnce(CpuContext& cpu, Memory& mem) {
         return res;
     }
 
+    // CBZ / CBNZ: compare Wt/Xt with zero and branch on the result.
+    if ((insn & 0x7E000000U) == 0x34000000U) {
+        const bool is64 = ((insn >> 31) & 1U) != 0U;
+        const bool nonzero = ((insn >> 24) & 1U) != 0U;
+        const uint64_t imm19 = (insn >> 5) & 0x7FFFFU;
+        const int64_t offset = signExtend64(imm19 << 2, 21);
+        const size_t rt = static_cast<size_t>(insn & 0x1FU);
+        const uint64_t value = rt == 31U ? 0ULL : cpu.getX(rt);
+        const bool isZero = is64 ? value == 0ULL : (static_cast<uint32_t>(value) == 0U);
+        const bool take = nonzero ? !isZero : isZero;
+        const uint64_t nextPc = static_cast<uint64_t>(static_cast<int64_t>(cpu.getPc()) + offset);
+        cpu.recordInstruction();
+        cpu.setPc(take ? nextPc : cpu.getPc() + 4ULL);
+        res.stepsExecuted = 1ULL;
+        return res;
+    }
+
+    // TBZ / TBNZ: test a selected bit in Wt/Xt and branch.
+    if ((insn & 0x7E000000U) == 0x36000000U) {
+        const unsigned bitIndex = (((insn >> 31) & 1U) << 5) | ((insn >> 19) & 0x1FU);
+        const bool nonzero = ((insn >> 24) & 1U) != 0U;
+        const uint64_t imm14 = (insn >> 5) & 0x3FFFU;
+        const int64_t offset = signExtend64(imm14 << 2, 16);
+        const size_t rt = static_cast<size_t>(insn & 0x1FU);
+        const uint64_t value = rt == 31U ? 0ULL : cpu.getX(rt);
+        const bool bitSet = bitIndex < 64U && ((value >> bitIndex) & 1ULL) != 0ULL;
+        const bool take = nonzero ? bitSet : !bitSet;
+        const uint64_t nextPc = static_cast<uint64_t>(static_cast<int64_t>(cpu.getPc()) + offset);
+        cpu.recordInstruction();
+        cpu.setPc(take ? nextPc : cpu.getPc() + 4ULL);
+        res.stepsExecuted = 1ULL;
+        return res;
+    }
+
     // B.cond: 01010100 (bits 31:24) | imm19 (bits 23:5) | 0 (bit 4) | cond (bits 3:0)
     if ((insn & 0xFF000010U) == 0x54000000U) {
         uint32_t cond = insn & 0xFU;
