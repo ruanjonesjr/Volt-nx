@@ -131,6 +131,29 @@ int main() {
     assert(cpu.getX(2) == 42ULL);
 
 
+    // 28. SetHeapSize writes the heap base through the guest output pointer.
+    {
+        const uint64_t outAddr = 0x10003000ULL;
+        cpu.setX(0, outAddr);
+        cpu.setX(1, 0x2000ULL);
+        SvcDispatchOutcome heap = dispatcher.dispatch(SVC_SET_HEAP_SIZE, cpu);
+        assert(heap.handled && heap.resultCode == 0U && cpu.getX(0) == 0U);
+        uint8_t baseBytes[8]{};
+        assert(mem.readBytes(outAddr, baseBytes, sizeof(baseBytes)) == sizeof(baseBytes));
+        uint64_t heapBase = 0;
+        for (size_t i=0;i<8;i++) heapBase |= uint64_t(baseBytes[i]) << (i*8U);
+        assert(heapBase == 0x00A00000ULL);
+        assert(mem.regions().back().base == heapBase && mem.regions().back().size == 0x2000U);
+
+        cpu.setX(0, mem.size() - 4U);
+        cpu.setX(1, 0x1000U);
+        SvcDispatchOutcome badHeap = dispatcher.dispatch(SVC_SET_HEAP_SIZE, cpu);
+        assert(badHeap.handled && badHeap.resultCode != 0U);
+
+        SvcDispatchOutcome unsupportedThread = dispatcher.dispatch(SVC_CREATE_THREAD, cpu);
+        assert(!unsupportedThread.handled);
+    }
+
     // 10. SVC_SUBMIT_GPU_PUSHBUFFER (0x05) -> GpuCmdQueue + GpuState
     const uint64_t svcPbAddr = 0x10002000ULL;
     std::vector<uint8_t> svcPb;

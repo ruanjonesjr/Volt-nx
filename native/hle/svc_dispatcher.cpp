@@ -10,6 +10,7 @@
 #include "system_timer.h"
 #include "vfs_archive.h"
 #include <algorithm>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -252,39 +253,44 @@ SvcDispatchOutcome SvcDispatcher::dispatch(uint16_t svcImm, CpuContext& cpu) con
             return out;
         }
 
-        case SVC_CREATE_THREAD: {
-            static uint64_t nextThreadHandle = 0x2000ULL;
-            cpu.setX(0, SVC_RESULT_OK);
-            cpu.setX(1, nextThreadHandle++);
-            out.handled = true;
-            out.resultCode = SVC_RESULT_OK;
-            return out;
-        }
-
-        case SVC_START_THREAD: {
-            cpu.setX(0, SVC_RESULT_OK);
-            out.handled = true;
-            out.resultCode = SVC_RESULT_OK;
+        // Thread scheduling and virtual-memory remapping are not implemented yet.
+        // Report them as unsupported instead of returning fake successful handles.
+        case SVC_CREATE_THREAD:
+        case SVC_START_THREAD:
+        case SVC_SET_MEMORY_ATTRIBUTE:
+        case SVC_MAP_MEMORY:
+        case SVC_QUERY_MEMORY:
+        case SVC_WAIT_SYNCHRONIZATION: {
+            cpu.setX(0, SVC_RESULT_UNHANDLED);
+            out.handled = false;
+            out.resultCode = SVC_RESULT_UNHANDLED;
             return out;
         }
 
         case SVC_SET_HEAP_SIZE: {
             constexpr uint64_t kHeapBase = 0x00A00000ULL;
-            uint64_t reqSize = cpu.getX(1);
-            if (reqSize > 0ULL && reqSize <= (8ULL * 1024ULL * 1024ULL)) {
-                mem_.mapRegion(kHeapBase, static_cast<size_t>(reqSize), "guest_heap", false);
+            const uint64_t outAddr = cpu.getX(0);
+            const uint64_t reqSize = cpu.getX(1);
+            if (reqSize == 0ULL || reqSize > std::numeric_limits<size_t>::max() ||
+                !mem_.inBounds(kHeapBase, static_cast<size_t>(reqSize)) ||
+                !mem_.inBounds(outAddr, sizeof(uint64_t))) {
+                cpu.setX(0, SVC_RESULT_MEM_FAULT);
+                out.handled = true;
+                out.resultCode = SVC_RESULT_MEM_FAULT;
+                return out;
             }
-            cpu.setX(0, SVC_RESULT_OK);
-            cpu.setX(1, kHeapBase);
-            out.handled = true;
-            out.resultCode = SVC_RESULT_OK;
-            return out;
-        }
 
-        case SVC_SET_MEMORY_ATTRIBUTE:
-        case SVC_MAP_MEMORY:
-        case SVC_QUERY_MEMORY:
-        case SVC_WAIT_SYNCHRONIZATION: {
+            // Write the base address to the guest output pointer (little-endian).
+            uint8_t resultBytes[8]{};
+            for (size_t i = 0; i < sizeof(resultBytes); ++i)
+                resultBytes[i] = static_cast<uint8_t>(kHeapBase >> (i * 8U));
+            if (mem_.writeBytes(outAddr, resultBytes, sizeof(resultBytes)) != sizeof(resultBytes)) {
+                cpu.setX(0, SVC_RESULT_MEM_FAULT);
+                out.handled = true;
+                out.resultCode = SVC_RESULT_MEM_FAULT;
+                return out;
+            }
+            mem_.mapRegion(kHeapBase, static_cast<size_t>(reqSize), "guest_heap", false);
             cpu.setX(0, SVC_RESULT_OK);
             out.handled = true;
             out.resultCode = SVC_RESULT_OK;
