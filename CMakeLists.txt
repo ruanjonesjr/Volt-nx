@@ -24,7 +24,7 @@ set(VOLT_CORE_SOURCES
     native/gpu/gpu_cmd_queue.cpp
     native/loader/lz4_decode.cpp
     native/loader/nso_loader.cpp
-    native/loader/rom_loader.cpp
+    native/loader/rom_loader.cpp\n    native/loader/nca_reader.cpp
     native/loader/vfs_archive.cpp
     native/vulkan/vk_context.cpp
     native/vulkan/android_presenter.cpp

@@ -134,6 +134,15 @@ RomInfo inspectRomFile(const std::string& path) {
 
                     if (isNcaName || isNcaMagic) {
                         ++info.ncaCount;
+                        NcaInfo nca;
+                        if (readNcaHeader(f, pe.offset, fSize, nca)) {
+                            info.ncaEntries.push_back(nca);
+                        } else {
+                            nca.fileOffset = pe.offset;
+                            nca.fileSize = fSize;
+                            nca.status = "NCA identificado; cabeçalho não validado";
+                            info.ncaEntries.push_back(nca);
+                        }
                     }
                     if (isRomfsName || isRomfsMagic) {
                         ++info.romfsCount;

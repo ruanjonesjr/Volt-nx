@@ -2,7 +2,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
-#include <vector>
+#include <vector>\n#include "nca_reader.h"
 
 class Memory;
 
@@ -20,7 +20,7 @@ struct RomInfo {
     std::string titleName;
     size_t ncaCount = 0;
     size_t romfsCount = 0;
-    std::vector<Pfs0Entry> pfs0Entries;
+    std::vector<Pfs0Entry> pfs0Entries;\n    std::vector<NcaInfo> ncaEntries;
 };
 
 std::string formatSizeHuman(uint64_t bytes);
