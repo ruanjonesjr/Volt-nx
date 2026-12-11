@@ -67,12 +67,14 @@ bool readRomFs(std::istream& stream,uint64_t regionOffset,uint64_t regionSize,Ro
         if(!readAt(stream,dirBase+dir,node.data(),node.size())) {
             out.status="Falha ao ler nó de diretório RomFS"; out.files.clear(); return false;
         }
-        const uint32_t siblingDir=r32(node.data()+4);\n        const uint32_t childDir=r32(node.data()+8), childFile=r32(node.data()+12);
+        const uint32_t siblingDir=r32(node.data()+4);
+        const uint32_t childDir=r32(node.data()+8), childFile=r32(node.data()+12);
         const uint32_t nameLen=r32(node.data()+20);
         if(nameLen>dirMetaSize-dir-0x18) {
             out.status="Nome de diretório RomFS fora da tabela"; out.files.clear(); return false;
         }
-        if(siblingDir!=none) pendingDirs.push_back(siblingDir);\n        if(childDir!=none) pendingDirs.push_back(childDir);
+        if(siblingDir!=none) pendingDirs.push_back(siblingDir);
+        if(childDir!=none) pendingDirs.push_back(childDir);
         uint32_t current=childFile;
         while(current!=none && budget) {
             if(!visitedFiles.insert(current).second) break;
