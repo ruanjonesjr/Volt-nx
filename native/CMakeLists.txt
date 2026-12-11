@@ -13,6 +13,10 @@ file(GLOB_RECURSE VOLT_NX_SOURCES CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/vfs/*.cpp"
 )
 
+# gpu.cpp belongs to the retired GPU state implementation. Linking it beside
+# gpu_state.cpp defines a second, incompatible GpuState with identical symbols.
+list(REMOVE_ITEM VOLT_NX_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/gpu/gpu.cpp")
+
 # Keep the scheduler linked into Android's shared native library as well as host tests.
 set(VOLT_NX_SCHEDULER_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/hle/scheduler.cpp")
 list(FIND VOLT_NX_SOURCES "${VOLT_NX_SCHEDULER_SOURCE}" VOLT_NX_SCHEDULER_INDEX)

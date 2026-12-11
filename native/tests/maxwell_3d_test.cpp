@@ -3,7 +3,6 @@
 #include "memory.h"
 #include <cassert>
 #include <cstdint>
-#include <cstdio>
 #include <vector>
 
 static void put(std::vector<uint8_t>& out, uint32_t value) {
