@@ -232,7 +232,7 @@ Aarch64RunResult Aarch64Runner::stepOnce(CpuContext& cpu, Memory& mem) {
     }
 
     // Conditional select family: CSEL, CSINC, CSINV and CSNEG (W/X forms).
-    if ((insn & 0x1FE00C00U) == 0x1A800000U) {
+    if ((insn & 0x1FE00800U) == 0x1A800000U) {
         const bool is64 = ((insn >> 31) & 1U) != 0U;
         const bool invert = ((insn >> 30) & 1U) != 0U;
         const bool increment = ((insn >> 10) & 1U) != 0U;
