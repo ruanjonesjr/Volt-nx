@@ -13,10 +13,25 @@
 #include "aarch64_decoder.h"
 #include "aarch64_executor.h"
 #include "system_timer.h"
+#include "vfs_archive.h"
+#include "gpu_state.h"
+#include "gpu_cmd_queue.h"
+#include "hid_input.h"
+#include "service_manager.h"
+#include "svc_dispatcher.h"
+#include "emulator_loop.h"
+#include "aarch64_runner.h"
+#include "cpu_context.h"
 
 int main() {
-    Memory mem(1024 * 1024);
-    Cpu cpu;
+    Memory mem(0x10100000ULL);
+    Cpu legacyCpu;
+    CpuContext cpu;
+    ServiceManager services;
+    HidInput hid;
+    GpuCmdQueue queue;
+    GpuState gpu;
+    VfsArchive vfs;
 
     // movz x0, #0x1234 -> 0xD2824680
     // rev32 w1, w0     -> 0x5AC00801
@@ -25,10 +40,10 @@ int main() {
     mem.write32(0x4, 0x5AC00801U);
     mem.write32(0x8, 0xD65F03C0U);
 
-    Aarch64ExecStats stats = runAarch64Basic(cpu, mem, 0x0, 16);
+    Aarch64ExecStats stats = runAarch64Basic(legacyCpu, mem, 0x0, 16);
     assert(stats.stoppedOnRet);
-    assert(cpu.x[0] == 0x1234ULL);
-    assert(cpu.x[1] == 0x34120000ULL);
+    assert(legacyCpu.x[0] == 0x1234ULL);
+    assert(legacyCpu.x[1] == 0x34120000ULL);
 
     SystemTimer timer;
     timer.advanceFrames(60, 60);
