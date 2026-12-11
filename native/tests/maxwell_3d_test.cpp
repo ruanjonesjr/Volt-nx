@@ -3,7 +3,6 @@
 #include "memory.h"
 #include <cassert>
 #include <cstdint>
-#include <cstdio>
 #include <vector>
 
 static void put(std::vector<uint8_t>& out, uint32_t value) {
@@ -35,7 +34,6 @@ int main() {
     Maxwell3DProcessor processor;
     assert(processor.submit(memory, 0x1000, commands.size(), gpu));
     assert(processor.boundClass() == 0xB197U);
-    std::fprintf(stderr, "viewport=%d x %d\\n", gpu.viewportWidth(), gpu.viewportHeight());
     assert(gpu.viewportWidth() == 1280 && gpu.viewportHeight() == 720);
     assert(gpu.lastClearColor() == 0xFF8000FFU);
     assert(gpu.drawCalls() == 1U && gpu.totalVertices() == 3U);
