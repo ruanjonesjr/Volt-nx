@@ -895,6 +895,55 @@ int main() {
         assert(halfBytes[0] == 0x8D && halfBytes[1] == 0xCD);
     }
 
+
+    // 29. AArch64 W/X bitfield operations (UBFM/SBFM).
+    {
+        const uint64_t bitfieldPc = 0x100F0000ULL;
+        std::vector<uint8_t> program;
+        pushWordLe(program, 0x93401C23U); // SBFM X3, X1, #0, #7
+        pushWordLe(program, 0x53083C22U); // UBFM W2, W1, #8, #15
+        pushWordLe(program, 0xD4000301U); // SVC exit
+        assert(mem.writeBytes(bitfieldPc, program));
+        cpu.reset(bitfieldPc, 0x100FF000ULL);
+        cpu.setX(1, 0x12345678ULL);
+        // First instruction uses the low byte; the chosen value has sign bit clear.
+        EmulatorLoopResult bitfieldRes = emuLoop.run(cpu, mem, 16ULL, 1ULL);
+        assert(bitfieldRes.stopReason == EmulatorStopReason::ExitedByGuest);
+        assert(cpu.getX(3) == 0x78ULL);
+        assert(cpu.getX(2) == 0x34ULL);
+
+        program.clear();
+        pushWordLe(program, 0x93401C23U); // SBFM X3, X1, #0, #7
+        pushWordLe(program, 0xD4000301U);
+        assert(mem.writeBytes(bitfieldPc, program));
+        cpu.reset(bitfieldPc, 0x100FF000ULL);
+        cpu.setX(1, 0x80ULL);
+        EmulatorLoopResult signRes = emuLoop.run(cpu, mem, 8ULL, 1ULL);
+        assert(signRes.stopReason == EmulatorStopReason::ExitedByGuest);
+        assert(cpu.getX(3) == 0xFFFFFFFFFFFFFF80ULL);
+    }
+
+    // 30. Variable LSLV/LSRV/ASRV/RORV operations in the 64-bit register class.
+    {
+        const uint64_t shiftPc = 0x100F1000ULL;
+        std::vector<uint8_t> program;
+        pushWordLe(program, 0x9AC22023U); // LSLV X3, X1, X2
+        pushWordLe(program, 0x9AC22424U); // LSRV X4, X1, X2
+        pushWordLe(program, 0x9AC22825U); // ASRV X5, X1, X2
+        pushWordLe(program, 0x9AC22C26U); // RORV X6, X1, X2
+        pushWordLe(program, 0xD4000301U); // SVC exit
+        assert(mem.writeBytes(shiftPc, program));
+        cpu.reset(shiftPc, 0x100FF000ULL);
+        cpu.setX(1, 0x8000000000000001ULL);
+        cpu.setX(2, 1ULL);
+        EmulatorLoopResult shiftRes = emuLoop.run(cpu, mem, 16ULL, 1ULL);
+        assert(shiftRes.stopReason == EmulatorStopReason::ExitedByGuest);
+        assert(cpu.getX(3) == 0x0000000000000002ULL);
+        assert(cpu.getX(4) == 0x4000000000000000ULL);
+        assert(cpu.getX(5) == 0xC000000000000000ULL);
+        assert(cpu.getX(6) == 0xC000000000000000ULL);
+    }
+
     std::cout << "volt_nx_test OK | " << timer.summary() << "\n";
     return 0;
 }
