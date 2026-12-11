@@ -5,6 +5,7 @@
 #include "partition_fs.h"
 #include "nca_reader.h"
 #include "romfs_reader.h"
+#include "nro_loader.h"
 #include "nso_loader.h"
 #include "cpu.h"
 #include "memory.h"
@@ -566,6 +567,20 @@ int main() {
         Memory rejectedMemory(0x1000);
         assert(!NsoLoader::mapIntoMemory(overlapping, 0, rejectedMemory));
         assert(rejectedMemory.regions().empty());
+    }
+
+    // 27. Standalone NRO validation and mapping.
+    {
+      std::vector<uint8_t> b(0x90,0);b[0x10]='N';b[0x11]='R';b[0x12]='O';b[0x13]='0';
+      auto w=[&](size_t p,uint32_t v){for(int i=0;i<4;i++)b[p+i]=uint8_t(v>>(8*i));};
+      w(0x18,0x90);w(0x20,0x50);w(0x24,4);w(0x28,0x60);w(0x2c,4);w(0x30,0x70);w(0x34,4);w(0x38,8);
+      b[0x50]=1;b[0x51]=2;b[0x52]=3;b[0x53]=4;b[0x60]=5;b[0x70]=9;
+      Memory m(0x1000);NroHeaderInfo h;assert(NroLoader::parseHeader(b,h));assert(NroLoader::mapIntoMemory(b,0,m,&h));
+      uint8_t out[4]{};assert(m.readBytes(0x50,out,4)==4&&out[0]==1&&out[3]==4);
+      assert(m.readBytes(0x60,out,4)==4&&out[0]==5);assert(m.readBytes(0x70,out,4)==4&&out[0]==9);
+      uint8_t z[8];assert(m.readBytes(0x74,z,8)==8);for(auto v:z)assert(v==0);
+      assert(m.regions().size()==4&&m.regions()[0].executable);
+      b[0x24]=0xff;b[0x25]=0xff;b[0x26]=0xff;b[0x27]=0x7f;assert(!NroLoader::parseHeader(b,h));
     }
 
     std::cout << "volt_nx_test OK | " << timer.summary() << "\n";

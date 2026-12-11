@@ -24,6 +24,7 @@ set(VOLT_CORE_SOURCES
     native/gpu/gpu_cmd_queue.cpp
     native/loader/lz4_decode.cpp
     native/loader/nso_loader.cpp
+    native/loader/nro_loader.cpp
     native/loader/rom_loader.cpp
     native/loader/nca_reader.cpp
     native/loader/partition_fs.cpp

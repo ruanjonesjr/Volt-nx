@@ -3,6 +3,7 @@
 #include "memory.h"
 #include "partition_fs.h"
 #include "nso_loader.h"
+#include "nro_loader.h"
 #include <algorithm>
 #include <cstring>
 #include <fstream>
@@ -274,6 +275,19 @@ bool loadMainExecutable(
     if (outLoadedBytes) *outLoadedBytes = 0;
     if (!rom.ok || rom.pfs0Entries.empty()) return false;
 
+    // Load standalone homebrew NRO images from PFS0 containers.
+    std::vector<size_t> nroCandidates;
+    for(size_t i=0;i<rom.pfs0Entries.size();++i){const auto& n=rom.pfs0Entries[i].name;if(n.size()>=4&&n.compare(n.size()-4,4,".nro")==0)nroCandidates.push_back(i);}
+    if(!nroCandidates.empty()){
+      std::ifstream nf(path,std::ios::binary); if(!nf.is_open())return false;
+      for(size_t i:nroCandidates){const auto& e=rom.pfs0Entries[i];
+       if(e.size>SIZE_MAX||e.offset>rom.sizeBytes||e.size>rom.sizeBytes-e.offset||e.offset>uint64_t(std::numeric_limits<std::streamoff>::max())||e.size>uint64_t(std::numeric_limits<std::streamsize>::max()))continue;
+       nf.clear();nf.seekg(static_cast<std::streamoff>(e.offset),std::ios::beg);std::vector<uint8_t> image(static_cast<size_t>(e.size));
+       if(image.empty()||!nf.read(reinterpret_cast<char*>(image.data()),static_cast<std::streamsize>(image.size())))continue;
+       NroHeaderInfo h;if(!NroLoader::parseHeader(image,h)||!NroLoader::mapIntoMemory(image,dstAddr,mem,&h))continue;
+       if(outEntryName)*outEntryName=e.name;if(outLoadedBytes)*outLoadedBytes=size_t(h.textSize)+h.roSize+h.dataSize+h.bssSize;return true;
+      }
+    }
     // Prefer the conventional ExeFS "main", then try every .nso module.
     // A malformed first candidate must not hide a later valid executable.
     std::vector<size_t> candidates;
