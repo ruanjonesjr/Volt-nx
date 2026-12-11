@@ -48,6 +48,12 @@ const char* stopReasonToString(EmulatorStopReason reason) {
 }
 } // namespace
 
+extern "C" JNIEXPORT void JNICALL
+Java_com_voltnx_MainActivity_nativeSetButtons(JNIEnv* /*env*/, jobject /*thiz*/, jlong buttons) {
+    g_buttons = static_cast<uint64_t>(buttons);
+    g_hid.setButtons(g_buttons);
+}
+
 extern "C" JNIEXPORT jlong JNICALL
 Java_com_voltnx_MainActivity_nativeAdvanceTicks(JNIEnv* /*env*/, jobject /*thiz*/, jlong frames) {
     uint64_t safeFrames = frames > 0 ? static_cast<uint64_t>(frames) : 0ULL;
@@ -97,6 +103,14 @@ Java_com_voltnx_MainActivity_nativeRunRom(JNIEnv* env, jobject /*thiz*/, jstring
     std::string entryName;
     size_t loadedBytes = 0;
     bool loaded = loadMainExecutable(romPath, rom, mem, kRomLoadBaseAddr, &entryName, &loadedBytes);
+
+    if (!loaded) {
+        std::string reason = "ROM reconhecida (" + rom.format + "), mas nenhum executável NSO/NRO independente foi encontrado. "
+            "Este build ainda não decodifica/descriptografa NCA nem monta ExeFS; o jogo não foi iniciado. "
+            "Entry selecionada: " + (entryName.empty() ? std::string("nenhuma") : entryName) +
+            " | NCA=" + std::to_string(rom.ncaCount) + " | " + formatSizeHuman(rom.sizeBytes);
+        return env->NewStringUTF(reason.c_str());
+    }
 
     CpuContext cpu;
     cpu.reset();
