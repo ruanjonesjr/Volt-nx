@@ -10,16 +10,19 @@ set(VOLT_CORE_SOURCES
     native/core/logger.cpp
     native/core/emulator_loop.cpp
     native/core/emulator_diagnostics.cpp
+    native/core/guest_process.cpp
     native/cpu/aarch64_decoder.cpp
     native/cpu/aarch64_executor.cpp
     native/cpu/aarch64_runner.cpp
     native/cpu/svc.cpp
     native/cpu/svc_table.cpp
     native/hle/service_manager.cpp
+    native/hle/scheduler.cpp
     native/hle/svc_dispatcher.cpp
     native/hle/hid_input.cpp
     native/hle/system_timer.cpp
     native/gpu/gpu_state.cpp
+    native/gpu/maxwell_3d.cpp
     native/gpu/gpu_cmd_parser.cpp
     native/gpu/gpu_cmd_queue.cpp
     native/loader/lz4_decode.cpp
