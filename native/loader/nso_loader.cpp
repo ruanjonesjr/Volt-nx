@@ -88,6 +88,7 @@ bool NsoLoader::mapIntoMemory(const std::vector<uint8_t>& bytes, uint64_t baseAd
 
         const uint64_t begin = desc.memOff;
         const uint64_t finish = begin + desc.rawSize;
+        if (!mem.isRegionAvailable(baseAddr + desc.memOff, desc.rawSize)) return false;
         for (const auto& prior : staged) {
             const uint64_t priorBegin = prior.memOff;
             const uint64_t priorFinish = priorBegin + prior.rawSize;

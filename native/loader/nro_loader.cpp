@@ -27,6 +27,16 @@ bool NroLoader::mapIntoMemory(const std::vector<uint8_t>& b,uint64_t base,Memory
  if(end>SIZE_MAX||base>UINT64_MAX-end||!mem.inBounds(base,static_cast<size_t>(end))) return false;
  struct S{uint32_t off,size;const char* label;bool exec;};
  const S segs[]={{h.textOffset,h.textSize,"nro_text",true},{h.roOffset,h.roSize,"nro_ro",false},{h.dataOffset,h.dataSize,"nro_data",false}};
+ // Validate the complete image against existing mappings before writing any bytes.
+ for(const auto& s:segs) {
+   if(s.size && !mem.isRegionAvailable(base+s.off,s.size)) return false;
+ }
+ if(h.bssSize && !mem.isRegionAvailable(base+dataEnd,static_cast<size_t>(h.bssSize))) return false;
+ for(size_t i=0;i<3;i++) for(size_t j=i+1;j<3;j++) {
+   if(!segs[i].size||!segs[j].size) continue;
+   const uint64_t a=base+segs[i].off, b0=base+segs[j].off;
+   if(a < b0+segs[j].size && b0 < a+segs[i].size) return false;
+ }
  for(const auto& s:segs) if(s.size && mem.writeBytes(base+s.off,b.data()+s.off,s.size)!=s.size) return false;
  if(h.bssSize){std::vector<uint8_t> z(4096,0);uint64_t p=base+h.dataOffset+h.dataSize,left=h.bssSize;while(left){size_t n=static_cast<size_t>(std::min<uint64_t>(left,z.size()));if(mem.writeBytes(p,z.data(),n)!=n)return false;p+=n;left-=n;}}
  for(const auto& s:segs) if(s.size) mem.mapRegion(base+s.off,s.size,s.label,s.exec);

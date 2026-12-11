@@ -93,7 +93,8 @@ Java_com_voltnx_MainActivity_nativeRunRom(JNIEnv* env, jobject, jstring jRomPath
     if (!rom.ok) return env->NewStringUTF(("ERRO: Falha ao inspecionar ROM | " + g_timer.summary()).c_str());
 
     Memory mem(16ULL * 1024ULL * 1024ULL);
-    mem.mapRegion(kRomLoadBaseAddr, 4ULL * 1024ULL * 1024ULL, "rom_exec", true);
+    // Executable segments are mapped by the NRO/NSO loader individually.
+    // Do not reserve a broad 4 MiB region here: it hides segment boundaries.
     mem.mapRegion(kDefaultStackAddr - 0x10000ULL, 0x20000ULL, "guest_stack", false);
     std::string entryName;
     size_t loadedBytes = 0;

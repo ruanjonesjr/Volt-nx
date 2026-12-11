@@ -689,6 +689,9 @@ int main() {
         nso[0x70] = 0x55; nso[0x71] = 0x66; nso[0x72] = 0x77; nso[0x73] = 0x88;
         nso[0x74] = 0x99; nso[0x75] = 0xAA; nso[0x76] = 0xBB; nso[0x77] = 0xCC;
 
+        Memory occupiedNso(0x1000); occupiedNso.mapRegion(0x100,4,"occupied",false);
+        assert(!NsoLoader::mapIntoMemory(nso,0,occupiedNso));
+        assert(occupiedNso.regions().size()==1);
         Memory nsoMemory(0x1000);
         NsoHeaderInfo nsoHeader;
         assert(NsoLoader::parseHeader(nso, nsoHeader));
@@ -721,6 +724,9 @@ int main() {
       auto w=[&](size_t p,uint32_t v){for(int i=0;i<4;i++)b[p+i]=uint8_t(v>>(8*i));};
       w(0x18,0x90);w(0x20,0x50);w(0x24,4);w(0x28,0x60);w(0x2c,4);w(0x30,0x70);w(0x34,4);w(0x38,8);
       b[0x50]=1;b[0x51]=2;b[0x52]=3;b[0x53]=4;b[0x60]=5;b[0x70]=9;
+      Memory occupied(0x1000); occupied.mapRegion(0x50,4,"occupied",false);
+      NroHeaderInfo occupiedHeader; assert(!NroLoader::mapIntoMemory(b,0,occupied,&occupiedHeader));
+      assert(occupied.regions().size()==1);
       Memory m(0x1000);NroHeaderInfo h;assert(NroLoader::parseHeader(b,h));assert(NroLoader::mapIntoMemory(b,0,m,&h));
       uint8_t out[4]{};assert(m.readBytes(0x50,out,4)==4&&out[0]==1&&out[3]==4);
       assert(m.readBytes(0x60,out,4)==4&&out[0]==5);assert(m.readBytes(0x70,out,4)==4&&out[0]==9);
