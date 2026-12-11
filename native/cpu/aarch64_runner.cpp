@@ -540,10 +540,10 @@ Aarch64RunResult Aarch64Runner::stepOnce(CpuContext& cpu, Memory& mem) {
     // SBFM / UBFM (W/X forms): covers common SBFX/UBFX and bitfield masks.
     if ((insn & 0x7FC00000U) == 0x13000000U ||
         (insn & 0x7FC00000U) == 0x53000000U ||
-        (insn & 0x7FC00000U) == 0x93400000U ||
-        (insn & 0x7FC00000U) == 0xD3400000U) {
+        (insn & 0x7FC00000U) == 0x13400000U ||
+        (insn & 0x7FC00000U) == 0x53400000U) {
         const bool is64 = ((insn >> 31) & 1U) != 0U;
-        const bool isUnsigned = ((insn >> 29) & 1U) != 0U;
+        const bool isUnsigned = ((insn >> 30) & 1U) != 0U;
         const unsigned width = is64 ? 64U : 32U;
         const unsigned immMask = width - 1U;
         const unsigned immr = static_cast<unsigned>((insn >> 16) & immMask);
@@ -578,9 +578,10 @@ Aarch64RunResult Aarch64Runner::stepOnce(CpuContext& cpu, Memory& mem) {
     }
 
     // Variable shifts/rotate (LSLV, LSRV, ASRV, RORV), 32-bit and 64-bit.
-    if ((insn & 0x5FE0FC00U) == 0x1AC02000U) {
+    if ((insn & 0x5FE00000U) == 0x1AC00000U) {
         const bool is64 = ((insn >> 31) & 1U) != 0U;
         const uint32_t opcode = (insn >> 10) & 0x3FU;
+        if (opcode < 0x08U || opcode > 0x0BU) { res.stopReason = Aarch64StopReason::InvalidInstruction; return res; }
         const size_t rm = static_cast<size_t>((insn >> 16) & 0x1FU);
         const size_t rn = static_cast<size_t>((insn >> 5) & 0x1FU);
         const size_t rd = static_cast<size_t>(insn & 0x1FU);
