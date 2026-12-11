@@ -1088,6 +1088,7 @@ int main() {
     // 12. Byte loads/stores must work at the final valid byte of guest memory.
     {
         Memory edgeMemory(32U);
+        assert(edgeMemory.mapRegion(31U, 1U, "last_guest_byte", false));
         const uint32_t code[] = {
             0xD28003E1U, // MOVZ X1, #31 (last valid byte)
             0x52801560U, // MOVZ W0, #0xAB
