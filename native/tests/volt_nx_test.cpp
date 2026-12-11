@@ -910,7 +910,7 @@ int main() {
         EmulatorLoopResult bitfieldRes = emuLoop.run(cpu, mem, 16ULL, 1ULL);
         assert(bitfieldRes.stopReason == EmulatorStopReason::ExitedByGuest);
         assert(cpu.getX(3) == 0x78ULL);
-        assert(cpu.getX(2) == 0x34ULL);
+        assert(cpu.getX(2) == 0x3456ULL);
 
         program.clear();
         pushWordLe(program, 0x93401C23U); // SBFM X3, X1, #0, #7
