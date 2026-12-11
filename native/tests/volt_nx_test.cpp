@@ -147,6 +147,13 @@ int main() {
         assert(heapBase == 0x00A00000ULL);
         assert(heapMemory.regions().back().base == heapBase && heapMemory.regions().back().size == 0x2000U);
 
+        // A second heap request must not silently alias the first allocation.
+        cpu.setX(0, outAddr);
+        cpu.setX(1, 0x1000ULL);
+        SvcDispatchOutcome duplicateHeap = heapDispatcher.dispatch(SVC_SET_HEAP_SIZE, cpu);
+        assert(duplicateHeap.handled && duplicateHeap.resultCode != 0U);
+        assert(heapMemory.regions().size() == 1U);
+
         cpu.setX(0, heapMemory.size() - 4U);
         cpu.setX(1, 0x1000U);
         SvcDispatchOutcome badHeap = heapDispatcher.dispatch(SVC_SET_HEAP_SIZE, cpu);

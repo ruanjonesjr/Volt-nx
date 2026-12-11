@@ -16,6 +16,7 @@ public:
     explicit Memory(size_t sizeBytes = 16 * 1024 * 1024);
 
     bool inBounds(uint64_t addr, size_t size) const;
+    bool isRegionAvailable(uint64_t base, size_t regionSize) const;
     uint32_t read32(uint64_t addr) const;
     void write32(uint64_t addr, uint32_t val);
 

@@ -10,6 +10,18 @@ bool Memory::inBounds(uint64_t addr, size_t size) const {
     return true;
 }
 
+bool Memory::isRegionAvailable(uint64_t base, size_t regionSize) const {
+    if (regionSize == 0U || !inBounds(base, regionSize)) return false;
+    for (const MappedRegion& region : regions_) {
+        if (region.size == 0U) continue;
+        const bool overlaps = base >= region.base
+            ? (base - region.base < region.size)
+            : (region.base - base < regionSize);
+        if (overlaps) return false;
+    }
+    return true;
+}
+
 uint32_t Memory::read32(uint64_t addr) const {
     if (!inBounds(addr, 4U)) return 0U;
     return static_cast<uint32_t>(data_[addr]) |

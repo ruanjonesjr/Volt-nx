@@ -272,7 +272,7 @@ SvcDispatchOutcome SvcDispatcher::dispatch(uint16_t svcImm, CpuContext& cpu) con
             const uint64_t outAddr = cpu.getX(0);
             const uint64_t reqSize = cpu.getX(1);
             if (reqSize == 0ULL || reqSize > std::numeric_limits<size_t>::max() ||
-                !mem_.inBounds(kHeapBase, static_cast<size_t>(reqSize)) ||
+                !mem_.isRegionAvailable(kHeapBase, static_cast<size_t>(reqSize)) ||
                 !mem_.inBounds(outAddr, sizeof(uint64_t))) {
                 cpu.setX(0, SVC_RESULT_MEM_FAULT);
                 out.handled = true;
