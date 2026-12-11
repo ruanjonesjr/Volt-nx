@@ -12,6 +12,7 @@ set(VOLT_CORE_SOURCES
     native/core/emulator_diagnostics.cpp
     native/cpu/aarch64_decoder.cpp
     native/cpu/aarch64_executor.cpp
+    native/cpu/aarch64_runner.cpp
     native/cpu/svc.cpp
     native/cpu/svc_table.cpp
     native/hle/service_manager.cpp
