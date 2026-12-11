@@ -7,13 +7,6 @@ uint32_t rd32(const std::vector<uint8_t>& b,size_t o){return uint32_t(b[o])|(uin
 bool inside(uint32_t o,uint32_t n,size_t total){return o<=total && n<=total-o;}
 }
 namespace {
-uint64_t rd64(const Memory& mem, uint64_t addr, bool& ok) {
-    uint8_t bytes[8]{};
-    ok = mem.readBytes(addr, bytes, sizeof(bytes)) == sizeof(bytes);
-    uint64_t value = 0;
-    if (ok) for (size_t i = 0; i < 8; ++i) value |= uint64_t(bytes[i]) << (i * 8U);
-    return value;
-}
 bool wr64(Memory& mem, uint64_t addr, uint64_t value) {
     uint8_t bytes[8];
     for (size_t i = 0; i < 8; ++i) bytes[i] = static_cast<uint8_t>(value >> (i * 8U));
@@ -31,13 +24,11 @@ bool addSignedOffset(uint64_t base, int32_t offset, uint64_t& out) {
     }
     return true;
 }
-bool applyNroRela(uint64_t imageBase, uint32_t imageSize, Memory& mem) {
+bool applyNroRela(const std::vector<uint8_t>& image, uint64_t imageBase, uint32_t imageSize, Memory& mem) {
     if (imageSize < 8U || !mem.inBounds(imageBase, imageSize)) return false;
-    bool ok = false;
-    uint8_t start[8]{};
-    if (mem.readBytes(imageBase, start, sizeof(start)) != sizeof(start)) return false;
-    const uint32_t modOffset = uint32_t(start[4]) | (uint32_t(start[5]) << 8) |
-        (uint32_t(start[6]) << 16) | (uint32_t(start[7]) << 24);
+    if (image.size() < 8U) return false;
+    const uint32_t modOffset = uint32_t(image[4]) | (uint32_t(image[5]) << 8) |
+        (uint32_t(image[6]) << 16) | (uint32_t(image[7]) << 24);
     if (modOffset == 0U || modOffset > imageSize || imageSize - modOffset < 0x1CU) return true;
     const uint64_t mod = imageBase + modOffset;
     uint8_t modHeader[0x1C]{};
@@ -98,8 +89,8 @@ bool applyNroRela(uint64_t imageBase, uint32_t imageSize, Memory& mem) {
         patches.push_back({target, value});
     }
     for (const Patch& patch : patches) if (!wr64(mem, patch.target, patch.value)) return false;
-    (void)ok;
     return true;
+}
 }
 
 bool NroLoader::parseHeader(const std::vector<uint8_t>& b,NroHeaderInfo& out){
@@ -137,6 +128,6 @@ bool NroLoader::mapIntoMemory(const std::vector<uint8_t>& b,uint64_t base,Memory
  if(h.bssSize){std::vector<uint8_t> z(4096,0);uint64_t p=base+h.dataOffset+h.dataSize,left=h.bssSize;while(left){size_t n=static_cast<size_t>(std::min<uint64_t>(left,z.size()));if(mem.writeBytes(p,z.data(),n)!=n)return false;p+=n;left-=n;}}
  for(const auto& s:segs) if(s.size) mem.mapRegion(base+s.off,s.size,s.label,s.exec);
  if(h.bssSize)mem.mapRegion(base+h.dataOffset+h.dataSize,h.bssSize,"nro_bss",false);
- if(!applyNroRela(base, static_cast<uint32_t>(end), mem)) return false;
+ if(!applyNroRela(b, base, static_cast<uint32_t>(end), mem)) return false;
  if(out)*out=h;return true;
 }
