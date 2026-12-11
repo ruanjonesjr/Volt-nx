@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include "maxwell_3d.h"
 
 class CpuContext;
 class GpuCmdQueue;
@@ -77,4 +78,5 @@ private:
     GpuState* gpuState_ = nullptr;
     const VfsArchive* vfs_ = nullptr;
     HleScheduler* scheduler_ = nullptr;
+    mutable Maxwell3DProcessor maxwell_;
 };

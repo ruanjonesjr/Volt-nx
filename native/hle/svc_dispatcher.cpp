@@ -135,7 +135,23 @@ SvcDispatchOutcome SvcDispatcher::dispatch(uint16_t svcImm, CpuContext& cpu) con
 
             gpuQueue_->submit(pbAddr, pbSize);
             GpuSubmission sub{};
-            if (!gpuQueue_->pop(sub) || !processGpuPushbuffer(mem_, sub.addr, sub.sizeBytes, *gpuState_)) {
+            bool submitted = false;
+            if (gpuQueue_->pop(sub)) {
+                // Maxwell packets are decoded transactionally: unsupported methods
+                // cannot leave half-applied register state in the active GPU context.
+                GpuState stagedGpu(*gpuState_);
+                Maxwell3DProcessor stagedMaxwell(maxwell_);
+                if (stagedMaxwell.submit(mem_, sub.addr, sub.sizeBytes, stagedGpu)) {
+                    *gpuState_ = stagedGpu;
+                    maxwell_ = stagedMaxwell;
+                    submitted = true;
+                } else {
+                    // Retain the small project test protocol while native Maxwell
+                    // method decoding is brought up incrementally.
+                    submitted = processGpuPushbuffer(mem_, sub.addr, sub.sizeBytes, *gpuState_);
+                }
+            }
+            if (!submitted) {
                 cpu.setX(0, SVC_RESULT_GPU_ERR);
                 cpu.setX(1, 0ULL);
                 out.handled = true;

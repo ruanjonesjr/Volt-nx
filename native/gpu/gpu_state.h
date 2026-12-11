@@ -26,6 +26,9 @@ struct ScissorRect {
 
 class GpuState {
 public:
+    GpuState() = default;
+    GpuState(const GpuState& other);
+    GpuState& operator=(const GpuState& other);
     void setViewport(int width, int height);
     void enqueueClear(uint32_t color);
     void enqueueDraw(int vertexCount, int instanceCount);

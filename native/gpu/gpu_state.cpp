@@ -1,5 +1,36 @@
 #include "gpu_state.h"
 
+GpuState::GpuState(const GpuState& other)
+    : viewportWidth_(other.viewportWidth_), viewportHeight_(other.viewportHeight_),
+      boundShader_(other.boundShader_), fbWidth_(other.fbWidth_), fbHeight_(other.fbHeight_),
+      fbFormat_(other.fbFormat_), fbAddress_(other.fbAddress_), frameCount_(other.frameCount_),
+      drawCalls_(other.drawCalls_), clearCalls_(other.clearCalls_),
+      lastClearColor_(other.lastClearColor_.load(std::memory_order_relaxed)),
+      totalVertices_(other.totalVertices_), totalInstances_(other.totalInstances_),
+      blendState_(other.blendState_), scissor_(other.scissor_), textures_(other.textures_) {}
+
+GpuState& GpuState::operator=(const GpuState& other) {
+    if (this == &other) return *this;
+    viewportWidth_ = other.viewportWidth_;
+    viewportHeight_ = other.viewportHeight_;
+    boundShader_ = other.boundShader_;
+    fbWidth_ = other.fbWidth_;
+    fbHeight_ = other.fbHeight_;
+    fbFormat_ = other.fbFormat_;
+    fbAddress_ = other.fbAddress_;
+    frameCount_ = other.frameCount_;
+    drawCalls_ = other.drawCalls_;
+    clearCalls_ = other.clearCalls_;
+    lastClearColor_.store(other.lastClearColor_.load(std::memory_order_relaxed),
+                          std::memory_order_relaxed);
+    totalVertices_ = other.totalVertices_;
+    totalInstances_ = other.totalInstances_;
+    blendState_ = other.blendState_;
+    scissor_ = other.scissor_;
+    textures_ = other.textures_;
+    return *this;
+}
+
 void GpuState::setViewport(int width, int height) {
     viewportWidth_ = width;
     viewportHeight_ = height;
