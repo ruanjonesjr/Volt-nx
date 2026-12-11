@@ -197,52 +197,71 @@ public class MainActivity extends Activity {
     }
 
     private void addGameControls(FrameLayout layer) {
-        LinearLayout dpad = new LinearLayout(this);
-        dpad.setOrientation(LinearLayout.VERTICAL);
-        dpad.setGravity(Gravity.CENTER);
-        dpad.addView(touchButton("▲", UP));
-        LinearLayout middle = new LinearLayout(this);
-        middle.addView(touchButton("◀", LEFT));
-        middle.addView(touchButton("▼", DOWN));
-        middle.addView(touchButton("▶", RIGHT));
-        dpad.addView(middle);
-        FrameLayout.LayoutParams dpadLp = new FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
+        // D-pad em cruz, botões ABXY em losango e sticks circulares.
+        FrameLayout dpad = new FrameLayout(this);
+        FrameLayout.LayoutParams dpadLp = new FrameLayout.LayoutParams(dp(166), dp(166),
             Gravity.BOTTOM | Gravity.START);
-        dpadLp.leftMargin = dp(12);
-        dpadLp.bottomMargin = dp(38);
-        layer.addView(dpad, dpadLp);
+        dpadLp.leftMargin=dp(18); dpadLp.bottomMargin=dp(46);
+        addPadKey(dpad,"▲",UP,Gravity.TOP|Gravity.CENTER_HORIZONTAL);
+        addPadKey(dpad,"◀",LEFT,Gravity.CENTER_VERTICAL|Gravity.START);
+        addPadKey(dpad,"▼",DOWN,Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);
+        addPadKey(dpad,"▶",RIGHT,Gravity.CENTER_VERTICAL|Gravity.END);
+        layer.addView(dpad,dpadLp);
 
-        LinearLayout face = new LinearLayout(this);
-        face.setOrientation(LinearLayout.VERTICAL);
-        face.setGravity(Gravity.CENTER);
-        LinearLayout faceTop = new LinearLayout(this);
-        faceTop.addView(touchButton("X", X));
-        faceTop.addView(touchButton("Y", Y));
-        LinearLayout faceBottom = new LinearLayout(this);
-        faceBottom.addView(touchButton("B", B));
-        faceBottom.addView(touchButton("A", A));
-        face.addView(faceTop);
-        face.addView(faceBottom);
-        FrameLayout.LayoutParams faceLp = new FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
-            Gravity.BOTTOM | Gravity.END);
-        faceLp.rightMargin = dp(12);
-        faceLp.bottomMargin = dp(38);
-        layer.addView(face, faceLp);
+        FrameLayout face = new FrameLayout(this);
+        FrameLayout.LayoutParams faceLp = new FrameLayout.LayoutParams(dp(166),dp(166),
+            Gravity.BOTTOM|Gravity.END);
+        faceLp.rightMargin=dp(18); faceLp.bottomMargin=dp(42);
+        addPadKey(face,"X",X,Gravity.TOP|Gravity.CENTER_HORIZONTAL);
+        addPadKey(face,"Y",Y,Gravity.CENTER_VERTICAL|Gravity.START);
+        addPadKey(face,"B",B,Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);
+        addPadKey(face,"A",A,Gravity.CENTER_VERTICAL|Gravity.END);
+        layer.addView(face,faceLp);
 
-        LinearLayout shoulders = new LinearLayout(this);
-        shoulders.addView(touchButton("L", L));
-        shoulders.addView(touchButton("ZL", ZL));
-        shoulders.addView(touchButton("−", MINUS));
-        shoulders.addView(touchButton("+", PLUS));
-        shoulders.addView(touchButton("ZR", ZR));
-        shoulders.addView(touchButton("R", R));
-        FrameLayout.LayoutParams shoulderLp = new FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
-            Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-        shoulderLp.topMargin = dp(52);
-        layer.addView(shoulders, shoulderLp);
+        TextView leftStick=stickBadge("L");
+        FrameLayout.LayoutParams leftLp=new FrameLayout.LayoutParams(dp(104),dp(104),
+            Gravity.BOTTOM|Gravity.START);
+        leftLp.leftMargin=dp(190);leftLp.bottomMargin=dp(66);layer.addView(leftStick,leftLp);
+
+        TextView rightStick=stickBadge("R");
+        FrameLayout.LayoutParams rightLp=new FrameLayout.LayoutParams(dp(104),dp(104),
+            Gravity.BOTTOM|Gravity.END);
+        rightLp.rightMargin=dp(190);rightLp.bottomMargin=dp(66);layer.addView(rightStick,rightLp);
+
+        LinearLayout shoulders=new LinearLayout(this);
+        shoulders.setGravity(Gravity.CENTER);
+        shoulders.addView(touchButton("L",L));
+        shoulders.addView(touchButton("ZL",ZL));
+        shoulders.addView(touchButton("−",MINUS));
+        shoulders.addView(touchButton("+",PLUS));
+        shoulders.addView(touchButton("ZR",ZR));
+        shoulders.addView(touchButton("R",R));
+        FrameLayout.LayoutParams shoulderLp=new FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,dp(52),Gravity.TOP);
+        shoulderLp.leftMargin=dp(8);shoulderLp.rightMargin=dp(8);
+        shoulderLp.topMargin=dp(58);layer.addView(shoulders,shoulderLp);
+    }
+
+    private void addPadKey(FrameLayout parent,String text,long mask,int gravity){
+        Button b=touchButton(text,mask);
+        android.graphics.drawable.GradientDrawable shape=new android.graphics.drawable.GradientDrawable();
+        shape.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+        shape.setColor(0xBBDCE3ED);shape.setStroke(dp(2),0x99FFFFFF);
+        b.setBackground(shape);b.setTextColor(0xFF172231);b.setTextSize(15);
+        b.setMinWidth(0);b.setMinHeight(0);
+        FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(dp(54),dp(54),gravity);
+        parent.addView(b,lp);
+    }
+
+    private TextView stickBadge(String label){
+        TextView v=label(label,17,0xFF172231);
+        v.setGravity(Gravity.CENTER);
+        v.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        android.graphics.drawable.GradientDrawable outer=new android.graphics.drawable.GradientDrawable();
+        outer.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+        outer.setColor(0x776F7F91);outer.setStroke(dp(3),0xBBDCE3ED);
+        v.setBackground(outer);
+        return v;
     }
 
     private void returnToLibrary() {
