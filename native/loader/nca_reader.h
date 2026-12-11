@@ -25,7 +25,6 @@ struct NcaSectionInfo {
     NcaFsType fsType = NcaFsType::Unknown;
     std::string fsTypeName;
     std::string status;
-    std::vector<NcaSectionInfo> sections;
 };
 
 struct NcaInfo {
@@ -44,6 +43,7 @@ struct NcaInfo {
     std::string rightsId;
     std::string contentTypeName;
     std::string status;
+    std::vector<NcaSectionInfo> sections;
 };
 
 // Reads and validates the public NCA header structure only.

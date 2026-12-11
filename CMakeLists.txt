@@ -26,6 +26,7 @@ set(VOLT_CORE_SOURCES
     native/loader/nso_loader.cpp
     native/loader/rom_loader.cpp
     native/loader/nca_reader.cpp
+    native/loader/partition_fs.cpp
     native/loader/vfs_archive.cpp
     native/vulkan/vk_context.cpp
     native/vulkan/android_presenter.cpp
