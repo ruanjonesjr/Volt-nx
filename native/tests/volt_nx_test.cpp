@@ -985,6 +985,28 @@ int main() {
         assert(cpu.getX(1) == 0xEDCBFFFFULL);
     }
 
+
+    // 33. LDURSB negative offset and STUR/LDUR 64-bit round trip.
+    {
+        const uint64_t dataAddr = 0x100F6000ULL;
+        const uint8_t initial = 0x80U;
+        assert(mem.writeBytes(dataAddr, &initial, 1U) == 1U);
+        const uint64_t loadPc = 0x100F4000ULL;
+        std::vector<uint8_t> program;
+        pushWordLe(program, 0x389FF003U); // LDURSB X3, [X0, #-1]
+        pushWordLe(program, 0xF8008004U); // STUR X4, [X0, #8]
+        pushWordLe(program, 0xF8408005U); // LDUR X5, [X0, #8]
+        pushWordLe(program, 0xD4000301U); // SVC exit
+        assert(mem.writeBytes(loadPc, program));
+        cpu.reset(loadPc, 0x100FF000ULL);
+        cpu.setX(0, dataAddr + 1U);
+        cpu.setX(4, 0x1122334455667788ULL);
+        EmulatorLoopResult unscaledRes = emuLoop.run(cpu, mem, 16ULL, 1ULL);
+        assert(unscaledRes.stopReason == EmulatorStopReason::ExitedByGuest);
+        assert(cpu.getX(3) == 0xFFFFFFFFFFFFFF80ULL);
+        assert(cpu.getX(5) == 0x1122334455667788ULL);
+    }
+
     std::cout << "volt_nx_test OK | " << timer.summary() << "\n";
     return 0;
 }
