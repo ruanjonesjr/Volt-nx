@@ -166,8 +166,8 @@ void updateLogicFlags32(NzcvFlags& flags, uint32_t result) {
 
 Aarch64RunResult Aarch64Runner::stepOnce(CpuContext& cpu, Memory& mem) {
     Aarch64RunResult res{};
-    std::vector<uint8_t> raw;
-    if (!mem.readBytes(cpu.pc(), 4U, raw) || raw.size() < 4U) {
+    std::vector<uint8_t> raw(4U, 0U);
+    if (mem.readBytes(cpu.pc(), raw.data(), 4U) < 4U) {
         res.stopReason = Aarch64StopReason::MemoryFault;
         return res;
     }
@@ -513,20 +513,19 @@ Aarch64RunResult Aarch64Runner::stepOnce(CpuContext& cpu, Memory& mem) {
         uint64_t offset = static_cast<uint64_t>((insn >> 10) & 0xFFFU);
         size_t rn = static_cast<size_t>((insn >> 5) & 0x1FU);
         size_t rt = static_cast<size_t>(insn & 0x1FU);
-
         uint64_t base = (rn == 31U) ? cpu.sp() : cpu.getX(rn);
         uint64_t addr = base + offset;
 
         if (isLoad) {
-            std::vector<uint8_t> loaded;
-            if (!mem.readBytes(addr, 1U, loaded) || loaded.empty()) {
+            std::vector<uint8_t> loaded(1U, 0U);
+            if (mem.readBytes(addr, loaded.data(), 1U) < 1U) {
                 res.stopReason = Aarch64StopReason::MemoryFault;
                 return res;
             }
             cpu.setX(rt, static_cast<uint64_t>(loaded[0]));
         } else {
             uint8_t b = (rt == 31U) ? 0U : static_cast<uint8_t>(cpu.getX(rt) & 0xFFULL);
-            if (!mem.writeBytes(addr, std::vector<uint8_t>{b})) {
+            if (mem.writeBytes(addr, &b, 1U) < 1U) {
                 res.stopReason = Aarch64StopReason::MemoryFault;
                 return res;
             }
@@ -544,20 +543,20 @@ Aarch64RunResult Aarch64Runner::stepOnce(CpuContext& cpu, Memory& mem) {
         uint64_t offset = static_cast<uint64_t>((insn >> 10) & 0xFFFU) * 4ULL;
         size_t rn = static_cast<size_t>((insn >> 5) & 0x1FU);
         size_t rt = static_cast<size_t>(insn & 0x1FU);
-
         uint64_t base = (rn == 31U) ? cpu.sp() : cpu.getX(rn);
         uint64_t addr = base + offset;
 
         if (isLoad) {
-            std::vector<uint8_t> loaded;
-            if (!mem.readBytes(addr, 4U, loaded) || loaded.size() < 4U) {
+            std::vector<uint8_t> loaded(4U, 0U);
+            if (mem.readBytes(addr, loaded.data(), 4U) < 4U) {
                 res.stopReason = Aarch64StopReason::MemoryFault;
                 return res;
             }
             cpu.setX(rt, static_cast<uint64_t>(readU32Le(loaded)));
         } else {
             uint32_t w = (rt == 31U) ? 0U : static_cast<uint32_t>(cpu.getX(rt) & 0xFFFFFFFFULL);
-            if (!mem.writeBytes(addr, writeU32Le(w))) {
+            std::vector<uint8_t> outBytes = writeU32Le(w);
+            if (mem.writeBytes(addr, outBytes.data(), outBytes.size()) < outBytes.size()) {
                 res.stopReason = Aarch64StopReason::MemoryFault;
                 return res;
             }
@@ -576,20 +575,20 @@ Aarch64RunResult Aarch64Runner::stepOnce(CpuContext& cpu, Memory& mem) {
         uint64_t offset = imm12 * 8ULL;
         size_t rn = static_cast<size_t>((insn >> 5) & 0x1FU);
         size_t rt = static_cast<size_t>(insn & 0x1FU);
-
         uint64_t base = (rn == 31U) ? cpu.sp() : cpu.getX(rn);
         uint64_t addr = base + offset;
 
         if (isLoad) {
-            std::vector<uint8_t> loaded;
-            if (!mem.readBytes(addr, 8U, loaded) || loaded.size() < 8U) {
+            std::vector<uint8_t> loaded(8U, 0U);
+            if (mem.readBytes(addr, loaded.data(), 8U) < 8U) {
                 res.stopReason = Aarch64StopReason::MemoryFault;
                 return res;
             }
             cpu.setX(rt, readU64Le(loaded));
         } else {
             uint64_t storeVal = (rt == 31U) ? 0ULL : cpu.getX(rt);
-            if (!mem.writeBytes(addr, writeU64Le(storeVal))) {
+            std::vector<uint8_t> outBytes = writeU64Le(storeVal);
+            if (mem.writeBytes(addr, outBytes.data(), outBytes.size()) < outBytes.size()) {
                 res.stopReason = Aarch64StopReason::MemoryFault;
                 return res;
             }
