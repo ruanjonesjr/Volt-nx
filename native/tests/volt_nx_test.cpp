@@ -5,6 +5,7 @@
 #include "partition_fs.h"
 #include "nca_reader.h"
 #include "romfs_reader.h"
+#include "nso_loader.h"
 #include "cpu.h"
 #include "memory.h"
 #include "aarch64_decoder.h"
@@ -524,6 +525,48 @@ int main() {
     assert(classifyNcaProgramFile("subsdk0.nso") == NcaProgramFileKind::NsoModule);
     assert(classifyNcaProgramFile("control.nacp") == NcaProgramFileKind::None);
     assert(classifyNcaProgramFile("random.bin") == NcaProgramFileKind::None);
+
+    // 26. NSO segment mapping, truncation and overlap validation.
+    {
+        std::vector<uint8_t> nso(0x78, 0);
+        auto set32 = [&](size_t at, uint32_t value) {
+            for (int i = 0; i < 4; ++i)
+                nso[at + i] = static_cast<uint8_t>(value >> (i * 8));
+        };
+        nso[0] = 'N'; nso[1] = 'S'; nso[2] = 'O'; nso[3] = '0';
+        set32(0x10, 0x6C); set32(0x14, 0x100); set32(0x18, 4);
+        set32(0x20, 0x70); set32(0x24, 0x200); set32(0x28, 4);
+        set32(0x30, 0x74); set32(0x34, 0x300); set32(0x38, 4);
+        set32(0x60, 4); set32(0x64, 4); set32(0x68, 4);
+        nso[0x6C] = 0x11; nso[0x6D] = 0x22; nso[0x6E] = 0x33; nso[0x6F] = 0x44;
+        nso[0x70] = 0x55; nso[0x71] = 0x66; nso[0x72] = 0x77; nso[0x73] = 0x88;
+        nso[0x74] = 0x99; nso[0x75] = 0xAA; nso[0x76] = 0xBB; nso[0x77] = 0xCC;
+
+        Memory nsoMemory(0x1000);
+        NsoHeaderInfo nsoHeader;
+        assert(NsoLoader::parseHeader(nso, nsoHeader));
+        assert(NsoLoader::mapIntoMemory(nso, 0, nsoMemory, &nsoHeader));
+        uint8_t mapped[4]{};
+        assert(nsoMemory.readBytes(0x100, mapped, sizeof(mapped)) == sizeof(mapped));
+        assert(mapped[0] == 0x11 && mapped[3] == 0x44);
+        assert(nsoMemory.readBytes(0x200, mapped, sizeof(mapped)) == sizeof(mapped));
+        assert(mapped[0] == 0x55 && mapped[3] == 0x88);
+        assert(nsoMemory.readBytes(0x300, mapped, sizeof(mapped)) == sizeof(mapped));
+        assert(mapped[0] == 0x99 && mapped[3] == 0xCC);
+        assert(nsoMemory.regions().size() == 3);
+        assert(nsoMemory.regions()[0].executable);
+
+        std::vector<uint8_t> truncated(nso.begin(), nso.begin() + 0x68);
+        assert(!NsoLoader::parseHeader(truncated, nsoHeader));
+
+        std::vector<uint8_t> overlapping = nso;
+        set32(0x24, 0x102); // RO overlaps the text segment.
+        overlapping[0x24] = nso[0x24]; overlapping[0x25] = nso[0x25];
+        overlapping[0x26] = nso[0x26]; overlapping[0x27] = nso[0x27];
+        Memory rejectedMemory(0x1000);
+        assert(!NsoLoader::mapIntoMemory(overlapping, 0, rejectedMemory));
+        assert(rejectedMemory.regions().empty());
+    }
 
     std::cout << "volt_nx_test OK | " << timer.summary() << "\n";
     return 0;
