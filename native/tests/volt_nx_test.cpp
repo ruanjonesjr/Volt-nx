@@ -248,6 +248,27 @@ int main() {
         assert(cpu.getX(9) == static_cast<uint64_t>(-7LL));
     }
 
+    // 11b. 32-bit STP/LDP offset addressing stores and zero-extends both words.
+    {
+        const uint64_t pair32Addr = 0x1000E4C0ULL;
+        std::vector<uint8_t> pair32Code;
+        pushWordLe(pair32Code, 0xD2980002U); // MOVZ X2, #0xC000
+        pushWordLe(pair32Code, 0xF2A20002U); // MOVK X2, #0x1000, LSL #16
+        pushWordLe(pair32Code, 0xD2824680U); // MOVZ X0, #0x1234
+        pushWordLe(pair32Code, 0xD28068A1U); // MOVZ X1, #0x345
+        pushWordLe(pair32Code, 0x29010440U); // STP W0, W1, [X2, #8]
+        pushWordLe(pair32Code, 0xD2800000U); // clear X0
+        pushWordLe(pair32Code, 0xD2800001U); // clear X1
+        pushWordLe(pair32Code, 0x29411043U); // LDP W3, W4, [X2, #8]
+        pushWordLe(pair32Code, 0xD4000301U); // SVC exit
+        assert(mem.writeBytes(pair32Addr, pair32Code));
+        cpu.reset(pair32Addr, 0x1000F000ULL);
+        EmulatorLoopResult pair32Res = emuLoop.run(cpu, mem, 24ULL, 1ULL);
+        assert(pair32Res.stopReason == EmulatorStopReason::ExitedByGuest);
+        assert(cpu.getX(3) == 0x1234ULL);
+        assert(cpu.getX(4) == 0x345ULL);
+    }
+
     // 11a. STP pre-index and LDP post-index preserve register pairs and restore SP.
     {
         const uint64_t pairAddr = 0x1000E480ULL;

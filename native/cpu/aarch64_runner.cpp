@@ -259,9 +259,12 @@ Aarch64RunResult Aarch64Runner::stepOnce(CpuContext& cpu, Memory& mem) {
         return res;
     }
 
-    // LDP / STP (64-bit integer pair): offset, pre-index and post-index.
+    // LDP / STP (32-bit and 64-bit integer pairs): offset, pre-index and post-index.
     if ((insn & 0x3A000000U) == 0x28000000U &&
-        ((insn >> 26) & 1U) == 0U && ((insn >> 30) & 0x3U) == 0x2U) {
+        ((insn >> 26) & 1U) == 0U &&
+        (((insn >> 30) & 0x3U) == 0x0U || ((insn >> 30) & 0x3U) == 0x2U)) {
+        const bool is64 = ((insn >> 30) & 0x3U) == 0x2U;
+        const unsigned elementBytes = is64 ? 8U : 4U;
         const bool isLoad = ((insn >> 22) & 1U) != 0U;
         const unsigned addressingMode = (insn >> 23) & 0x3U;
         if (addressingMode == 0U) {
@@ -270,7 +273,7 @@ Aarch64RunResult Aarch64Runner::stepOnce(CpuContext& cpu, Memory& mem) {
         }
 
         const uint64_t imm7 = (insn >> 15) & 0x7FU;
-        const int64_t byteOffset = signExtend64(imm7, 7U) * 8LL;
+        const int64_t byteOffset = signExtend64(imm7, 7U) * static_cast<int64_t>(elementBytes);
         const size_t rt = static_cast<size_t>(insn & 0x1FU);
         const size_t rt2 = static_cast<size_t>((insn >> 10) & 0x1FU);
         const size_t rn = static_cast<size_t>((insn >> 5) & 0x1FU);
@@ -281,27 +284,29 @@ Aarch64RunResult Aarch64Runner::stepOnce(CpuContext& cpu, Memory& mem) {
 
         if (isLoad) {
             uint8_t pair[16]{};
-            if (mem.readBytes(address, pair, sizeof(pair)) != sizeof(pair)) {
+            const size_t pairBytes = static_cast<size_t>(elementBytes) * 2U;
+            if (mem.readBytes(address, pair, pairBytes) != pairBytes) {
                 res.stopReason = Aarch64StopReason::MemoryFault;
                 return res;
             }
             uint64_t first = 0ULL;
             uint64_t second = 0ULL;
-            for (unsigned i = 0; i < 8U; ++i) {
+            for (unsigned i = 0; i < elementBytes; ++i) {
                 first |= static_cast<uint64_t>(pair[i]) << (i * 8U);
-                second |= static_cast<uint64_t>(pair[i + 8U]) << (i * 8U);
+                second |= static_cast<uint64_t>(pair[i + elementBytes]) << (i * 8U);
             }
-            cpu.setX(rt, first);
-            cpu.setX(rt2, second);
+            cpu.setX(rt, is64 ? first : static_cast<uint32_t>(first));
+            cpu.setX(rt2, is64 ? second : static_cast<uint32_t>(second));
         } else {
             const uint64_t first = rt == 31U ? 0ULL : cpu.getX(rt);
             const uint64_t second = rt2 == 31U ? 0ULL : cpu.getX(rt2);
             uint8_t pair[16]{};
-            for (unsigned i = 0; i < 8U; ++i) {
+            const size_t pairBytes = static_cast<size_t>(elementBytes) * 2U;
+            for (unsigned i = 0; i < elementBytes; ++i) {
                 pair[i] = static_cast<uint8_t>(first >> (i * 8U));
-                pair[i + 8U] = static_cast<uint8_t>(second >> (i * 8U));
+                pair[i + elementBytes] = static_cast<uint8_t>(second >> (i * 8U));
             }
-            if (mem.writeBytes(address, pair, sizeof(pair)) != sizeof(pair)) {
+            if (mem.writeBytes(address, pair, pairBytes) != pairBytes) {
                 res.stopReason = Aarch64StopReason::MemoryFault;
                 return res;
             }
