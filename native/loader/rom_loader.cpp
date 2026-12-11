@@ -5,7 +5,8 @@
 #include <algorithm>
 #include <cstring>
 #include <fstream>
-#include <iomanip>\n#include <limits>
+#include <iomanip>
+#include <limits>
 #include <sstream>
 
 namespace {
@@ -104,7 +105,7 @@ RomInfo inspectRomFile(const std::string& path) {
                     }
                     const char* nameStart = strBase + nameOff;
                     const size_t nameRemaining = static_cast<size_t>(strTableSize - nameOff);
-                    const void* nameEnd = std::memchr(nameStart, '\\0', nameRemaining);
+                    const void* nameEnd = std::memchr(nameStart, '\0', nameRemaining);
                     if (!nameEnd) continue;
                     const size_t nameLength = static_cast<const char*>(nameEnd) - nameStart;
                     if (nameLength == 0) continue;
@@ -190,7 +191,7 @@ RomInfo inspectRomFile(const std::string& path) {
                         ++info.romfsCount;
                     }
 
-                    if (name == "control.nacp" && fSize >= 0x3020 && pe.offset + 0x3020 <= info.sizeBytes) {
+                    if (pe.name == "control.nacp" && fSize >= 0x3020 && pe.offset + 0x3020 <= info.sizeBytes) {
                         uint8_t nacpChunk[0x100]{};
                         f.seekg(static_cast<std::streamoff>(pe.offset + 0x3000), std::ios::beg);
                         if (f.read(reinterpret_cast<char*>(nacpChunk), sizeof(nacpChunk))) {
