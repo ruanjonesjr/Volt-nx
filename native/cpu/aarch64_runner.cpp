@@ -314,7 +314,7 @@ Aarch64RunResult Aarch64Runner::stepOnce(CpuContext& cpu, Memory& mem) {
             uint8_t pair[16]{};
             const size_t pairBytes = static_cast<size_t>(elementBytes) * 2U;
             if (mem.readBytes(address, pair, pairBytes) != pairBytes) {
-                res.faultAddress = addr;
+                res.faultAddress = address;
                 res.stopReason = Aarch64StopReason::MemoryFault;
                 return res;
             }
@@ -336,7 +336,7 @@ Aarch64RunResult Aarch64Runner::stepOnce(CpuContext& cpu, Memory& mem) {
                 pair[i + elementBytes] = static_cast<uint8_t>(second >> (i * 8U));
             }
             if (mem.writeBytes(address, pair, pairBytes) != pairBytes) {
-                res.faultAddress = addr;
+                res.faultAddress = address;
                 res.stopReason = Aarch64StopReason::MemoryFault;
                 return res;
             }
@@ -845,7 +845,7 @@ Aarch64RunResult Aarch64Runner::stepOnce(CpuContext& cpu, Memory& mem) {
             uint8_t bytes[8]{};
             if (isLoad) {
                 if (mem.readBytes(address, bytes, accessBytes) != accessBytes) {
-                res.faultAddress = addr;
+                res.faultAddress = address;
                     res.stopReason = Aarch64StopReason::MemoryFault;
                     return res;
                 }
@@ -860,7 +860,7 @@ Aarch64RunResult Aarch64Runner::stepOnce(CpuContext& cpu, Memory& mem) {
                 for (unsigned i = 0; i < accessBytes; ++i)
                     bytes[i] = static_cast<uint8_t>(value >> (i * 8U));
                 if (mem.writeBytes(address, bytes, accessBytes) != accessBytes) {
-                res.faultAddress = addr;
+                res.faultAddress = address;
                     res.stopReason = Aarch64StopReason::MemoryFault;
                     return res;
                 }
@@ -890,7 +890,7 @@ Aarch64RunResult Aarch64Runner::stepOnce(CpuContext& cpu, Memory& mem) {
                 ? cpu.getSp() : cpu.getX((insn >> 5) & 0x1FU)) + imm12 * accessBytes;
             uint8_t bytes[4]{};
             if (mem.readBytes(address, bytes, accessBytes) != accessBytes) {
-                res.faultAddress = addr;
+                res.faultAddress = address;
                 res.stopReason = Aarch64StopReason::MemoryFault;
                 return res;
             }
@@ -920,7 +920,7 @@ Aarch64RunResult Aarch64Runner::stepOnce(CpuContext& cpu, Memory& mem) {
         if (isLoad) {
             std::vector<uint8_t> loaded(1U, 0U);
             if (mem.readBytes(addr, loaded.data(), 1U) < 1U) {
-                res.faultAddress = addr;
+                res.faultAddress = address;
                 res.stopReason = Aarch64StopReason::MemoryFault;
                 return res;
             }
@@ -928,7 +928,7 @@ Aarch64RunResult Aarch64Runner::stepOnce(CpuContext& cpu, Memory& mem) {
         } else {
             uint8_t b = (rt == 31U) ? 0U : static_cast<uint8_t>(cpu.getX(rt) & 0xFFULL);
             if (mem.writeBytes(addr, &b, 1U) < 1U) {
-                res.faultAddress = addr;
+                res.faultAddress = address;
                 res.stopReason = Aarch64StopReason::MemoryFault;
                 return res;
             }
