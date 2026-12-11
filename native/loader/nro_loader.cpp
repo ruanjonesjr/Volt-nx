@@ -107,7 +107,6 @@ bool applyNroRelocations(const std::vector<uint8_t>& image, uint64_t imageBase, 
         uint64_t nextOffset = 0;
         bool haveBase = false;
         for (uint64_t i = 0; i < count; ++i) {
-            bool readOk = false;
             uint8_t bytes[8]{};
             const uint64_t entryAddr = imageBase + relrPtr + i * relrEnt;
             if (mem.readBytes(entryAddr, bytes, sizeof(bytes)) != sizeof(bytes)) return false;
@@ -148,7 +147,6 @@ bool applyNroRelocations(const std::vector<uint8_t>& image, uint64_t imageBase, 
                 if (nextOffset > UINT64_MAX - 63U * 8U) return false;
                 nextOffset += 63U * 8U;
             }
-            (void)readOk;
         }
     }
     for (const Patch& patch : patches) if (!wr64(mem, patch.target, patch.value)) return false;
