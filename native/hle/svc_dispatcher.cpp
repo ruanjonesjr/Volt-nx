@@ -306,7 +306,8 @@ SvcDispatchOutcome SvcDispatcher::dispatch(uint16_t svcImm, CpuContext& cpu) con
         }
 
         default: {
-            cpu.setX(0, SVC_RESULT_OK);
+            // Never expose an unsupported SVC as success to guest code.
+            cpu.setX(0, SVC_RESULT_UNHANDLED);
             out.handled = false;
             out.shouldStop = false;
             out.resultCode = SVC_RESULT_UNHANDLED;

@@ -187,6 +187,13 @@ int main() {
 
         SvcDispatchOutcome unsupportedThread = heapDispatcher.dispatch(SVC_CREATE_THREAD, cpu);
         assert(!unsupportedThread.handled);
+
+        // Unknown SVCs must return an explicit unsupported result, never success.
+        cpu.setX(0, 0x12345678ULL);
+        SvcDispatchOutcome unknownSvc = heapDispatcher.dispatch(0x7FFFU, cpu);
+        assert(!unknownSvc.handled);
+        assert(unknownSvc.resultCode == 0xE03U);
+        assert(cpu.getX(0) == 0xE03U);
     }
 
     // 10. SVC_SUBMIT_GPU_PUSHBUFFER (0x05) -> GpuCmdQueue + GpuState
