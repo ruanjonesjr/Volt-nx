@@ -649,10 +649,12 @@ int main() {
     assert(mem.writeBytes(adrProgAddr, adrProg));
 
     cpu.reset(adrProgAddr, 0x1000F800ULL);
-    EmulatorLoopResult adrRes = emuLoop.run(cpu, mem, 16ULL, 1ULL);
-    assert(adrRes.stopReason == EmulatorStopReason::ExitedByGuest);
+    Aarch64RunResult adrRun = runner.run(cpu, mem, 2ULL);
+    assert(adrRun.stopReason == Aarch64StopReason::StepBudgetReached);
     assert(cpu.getX(0) == adrProgAddr + 12ULL);
     assert(cpu.getX(1) == ((adrProgAddr & ~0xFFFULL) + 0x1000ULL));
+    EmulatorLoopResult adrRes = emuLoop.run(cpu, mem, 4ULL, 1ULL);
+    assert(adrRes.stopReason == EmulatorStopReason::ExitedByGuest);
 
     // 23. PartitionFS/PFS0 parser: bounded metadata and file range.
     {
@@ -809,11 +811,13 @@ int main() {
         homebrewCpu.reset(loadBase + homebrewInfo.textOffset, 0xF000U);
         SvcDispatcher homebrewSvc(services, hid, homebrewMemory, &timer, &queue, &gpu, &vfs);
         EmulatorLoop homebrewLoop(runner, homebrewSvc, &timer);
-        EmulatorLoopResult homebrewResult = homebrewLoop.run(homebrewCpu, homebrewMemory, 8ULL);
-        assert(homebrewResult.stopReason == EmulatorStopReason::ExitedByGuest);
-        assert(homebrewResult.totalSteps == 2ULL);
-        assert(homebrewResult.lastSvcImm == SVC_EXIT_THREAD);
+        Aarch64RunResult homebrewEntry = runner.run(homebrewCpu, homebrewMemory, 1ULL);
+        assert(homebrewEntry.stopReason == Aarch64StopReason::StepBudgetReached);
         assert(homebrewCpu.getX(0) == 42ULL);
+        EmulatorLoopResult homebrewResult = homebrewLoop.run(homebrewCpu, homebrewMemory, 4ULL);
+        assert(homebrewResult.stopReason == EmulatorStopReason::ExitedByGuest);
+        assert(homebrewResult.svcCount == 1ULL);
+        assert(homebrewResult.lastSvcImm == SVC_EXIT_THREAD);
     }
 
     // 27c. Apply the standard AArch64 RELA relative relocation through MOD0.
