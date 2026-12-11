@@ -3,6 +3,7 @@
 #include <sstream>
 #include <string>
 #include "partition_fs.h"
+#include "nca_reader.h"
 #include "romfs_reader.h"
 #include "cpu.h"
 #include "memory.h"
@@ -516,6 +517,13 @@ int main() {
         RomFsInfo truncatedInfo;
         assert(!readRomFs(truncatedRomFs,0,image.size()-1,truncatedInfo));
     }
+
+    // 25. NCA program-file classification from readable ExeFS/PFS0 indexes.
+    assert(classifyNcaProgramFile("main") == NcaProgramFileKind::MainExecutable);
+    assert(classifyNcaProgramFile("main.npdm") == NcaProgramFileKind::ProcessMetadata);
+    assert(classifyNcaProgramFile("subsdk0.nso") == NcaProgramFileKind::NsoModule);
+    assert(classifyNcaProgramFile("control.nacp") == NcaProgramFileKind::None);
+    assert(classifyNcaProgramFile("random.bin") == NcaProgramFileKind::None);
 
     std::cout << "volt_nx_test OK | " << timer.summary() << "\n";
     return 0;
