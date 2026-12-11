@@ -89,7 +89,7 @@ int main() {
     const uint64_t svcProgAddr = 0x1000A000ULL;
     std::vector<uint8_t> svcProg;
     // MOVZ X0, #0x9000 (0x10009000 -> MOVZ X0, #0x9000 + MOVK X0, #0x1000, LSL #16)
-    pushWordLe(svcProg, 0xD2B20000U); // MOVZ X0, #0x9000
+    pushWordLe(svcProg, 0xD2920000U); // MOVZ X0, #0x9000
     pushWordLe(svcProg, 0xF2A20000U); // MOVK X0, #0x1000, LSL #16
     pushWordLe(svcProg, 0xD2800081U); // MOVZ X1, #4
     pushWordLe(svcProg, 0xD4000021U); // SVC  #0x01 (SVC_QUERY_SERVICE_PORT)
