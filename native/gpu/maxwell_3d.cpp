@@ -3,6 +3,7 @@
 #include "memory.h"
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <limits>
 
@@ -77,6 +78,7 @@ bool Maxwell3DProcessor::execute(const MaxwellMethod& call, GpuState& output) {
     switch (call.method) {
         case 0x0C00U: { // SET_VIEWPORT_CLIP_HORIZONTAL(0)
             const uint32_t width = call.argument >> 16U;
+            std::fprintf(stderr, "H method=%x arg=%08x width=%u\\n", call.method, call.argument, width);
             if (width == 0U || width > 16384U) return false;
             viewportWidth_ = width;
             output.setViewport(static_cast<int>(viewportWidth_), static_cast<int>(viewportHeight_));
@@ -84,6 +86,7 @@ bool Maxwell3DProcessor::execute(const MaxwellMethod& call, GpuState& output) {
         }
         case 0x0C04U: { // SET_VIEWPORT_CLIP_VERTICAL(0)
             const uint32_t height = call.argument >> 16U;
+            std::fprintf(stderr, "V method=%x arg=%08x height=%u\\n", call.method, call.argument, height);
             if (height == 0U || height > 16384U) return false;
             viewportHeight_ = height;
             output.setViewport(static_cast<int>(viewportWidth_), static_cast<int>(viewportHeight_));
