@@ -336,14 +336,18 @@ DecodedAarch64 decodeAarch64(uint32_t raw, uint64_t pc) {
 
     if ((raw & 0x7F000000) == 0x71000000) {
         out.kind = Aarch64InstKind::CompareImm;
+        out.is64Bit = ((raw >> 31) & 1U) != 0U;
         out.rd = raw & 0x1F;
         out.rn = (raw >> 5) & 0x1F;
         out.imm = (raw >> 10) & 0xFFF;
+        if (((raw >> 22) & 1U) != 0U) out.imm <<= 12U;
         std::ostringstream oss;
         if (out.rd == 31) {
-            oss << "cmp x" << static_cast<int>(out.rn) << ", #0x" << std::hex << out.imm;
+            oss << "cmp " << (out.is64Bit ? "x" : "w") << static_cast<int>(out.rn)
+                << ", #0x" << std::hex << out.imm;
         } else {
-            oss << "subs x" << static_cast<int>(out.rd) << ", x" << static_cast<int>(out.rn)
+            oss << "subs " << (out.is64Bit ? "x" : "w") << static_cast<int>(out.rd)
+                << ", " << (out.is64Bit ? "x" : "w") << static_cast<int>(out.rn)
                 << ", #0x" << std::hex << out.imm;
         }
         out.mnemonic = oss.str();
@@ -413,12 +417,16 @@ DecodedAarch64 decodeAarch64(uint32_t raw, uint64_t pc) {
     if ((raw & 0x7F000000) == 0x11000000) {
         out.kind = Aarch64InstKind::AddSubImm;
         bool isSub = ((raw >> 30) & 1) != 0;
+        out.is64Bit = ((raw >> 31) & 1U) != 0U;
+        out.isSub = isSub;
         out.rd = raw & 0x1F;
         out.rn = (raw >> 5) & 0x1F;
         out.imm = (raw >> 10) & 0xFFF;
+        if (((raw >> 22) & 1U) != 0U) out.imm <<= 12U;
         std::ostringstream oss;
-        oss << (isSub ? "sub" : "add") << " x" << static_cast<int>(out.rd)
-            << ", x" << static_cast<int>(out.rn) << ", #0x" << std::hex << out.imm;
+        oss << (isSub ? "sub" : "add") << (out.is64Bit ? " x" : " w")
+            << static_cast<int>(out.rd) << ", " << (out.is64Bit ? "x" : "w")
+            << static_cast<int>(out.rn) << ", #0x" << std::hex << out.imm;
         out.mnemonic = oss.str();
         return out;
     }

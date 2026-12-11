@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <string>
 #include <vector>
+#include "nca_reader.h"
 
 class Memory;
 
@@ -21,6 +22,7 @@ struct RomInfo {
     size_t ncaCount = 0;
     size_t romfsCount = 0;
     std::vector<Pfs0Entry> pfs0Entries;
+    std::vector<NcaInfo> ncaEntries;
 };
 
 std::string formatSizeHuman(uint64_t bytes);
@@ -39,10 +41,12 @@ bool loadMainExecutable(
     Memory& mem,
     uint64_t dstAddr,
     std::string* outEntryName = nullptr,
-    size_t* outLoadedBytes = nullptr);
+    size_t* outLoadedBytes = nullptr,
+    uint64_t* outEntryPoint = nullptr);
 bool loadMainExecutable(
     const std::string& path,
     Memory& mem,
     uint64_t dstAddr,
     std::string* outEntryName = nullptr,
-    size_t* outLoadedBytes = nullptr);
+    size_t* outLoadedBytes = nullptr,
+    uint64_t* outEntryPoint = nullptr);

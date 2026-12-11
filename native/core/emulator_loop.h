@@ -4,6 +4,7 @@
 #include "svc_dispatcher.h"
 
 class CpuContext;
+class HleScheduler;
 class Memory;
 class SystemTimer;
 
@@ -12,7 +13,8 @@ enum class EmulatorStopReason {
     ExitedByGuest,
     UnhandledSvc,
     InvalidInstruction,
-    MemoryFault
+    MemoryFault,
+    NoRunnableThreads
 };
 
 struct EmulatorLoopResult {
@@ -21,6 +23,7 @@ struct EmulatorLoopResult {
     uint64_t svcCount = 0ULL;
     uint16_t lastSvcImm = 0U;
     uint32_t lastSvcResult = 0U;
+    uint64_t faultAddress = 0ULL;
 };
 
 class EmulatorLoop {
@@ -28,6 +31,8 @@ public:
     EmulatorLoop(Aarch64Runner& runner, SvcDispatcher& svc, SystemTimer* timer = nullptr);
 
     EmulatorLoopResult run(CpuContext& cpu, Memory& mem, uint64_t maxSteps, uint64_t ticksPerStep = 0ULL);
+    EmulatorLoopResult runScheduled(HleScheduler& scheduler, Memory& mem, uint64_t maxSteps,
+                                    uint64_t quantumSteps = 10000ULL, uint64_t ticksPerStep = 0ULL);
 
 private:
     Aarch64Runner& runner_;

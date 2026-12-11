@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <atomic>
 #include <string>
 #include <unordered_map>
 
@@ -16,6 +17,12 @@ struct BlendState {
     uint32_t dstFactor = 0U;
 };
 
+struct DrawCallState {
+    uint32_t firstVertex = 0U;
+    uint32_t vertexCount = 0U;
+    uint32_t instanceCount = 0U;
+};
+
 struct ScissorRect {
     int x = 0;
     int y = 0;
@@ -25,9 +32,12 @@ struct ScissorRect {
 
 class GpuState {
 public:
-    void setViewport(int width, int height);
+    GpuState() = default;
+    GpuState(const GpuState& other);
+    GpuState& operator=(const GpuState& other);
+    void setViewport(int width, int height) { viewportWidth_ = width; viewportHeight_ = height; }
     void enqueueClear(uint32_t color);
-    void enqueueDraw(int vertexCount, int instanceCount);
+    void enqueueDraw(int vertexCount, int instanceCount, uint32_t firstVertex = 0U);
     void endFrame();
     void bindShader(int shaderId);
     void setFramebuffer(int width, int height, const std::string& format, uint64_t address = 0ULL);
@@ -42,9 +52,10 @@ public:
     uint64_t frameCount() const { return frameCount_; }
     uint64_t drawCalls() const { return drawCalls_; }
     uint64_t clearCalls() const { return clearCalls_; }
-      uint32_t lastClearColor() const { return lastClearColor_; }
+      uint32_t lastClearColor() const { return lastClearColor_.load(std::memory_order_relaxed); }
       uint64_t totalVertices() const { return totalVertices_; }
       uint64_t totalInstances() const { return totalInstances_; }
+    DrawCallState lastDraw() const { return lastDraw_; }
     BlendState blendState() const { return blendState_; }
     ScissorRect scissorRect() const { return scissor_; }
     bool hasTexture(uint32_t slot) const;
@@ -62,9 +73,10 @@ private:
     uint64_t frameCount_ = 0ULL;
     uint64_t drawCalls_ = 0ULL;
     uint64_t clearCalls_ = 0ULL;
-      uint32_t lastClearColor_ = 0U;
+      std::atomic<uint32_t> lastClearColor_{0U};
       uint64_t totalVertices_ = 0ULL;
       uint64_t totalInstances_ = 0ULL;
+      DrawCallState lastDraw_{};
 
     BlendState blendState_{};
     ScissorRect scissor_{0, 0, 1280, 720};

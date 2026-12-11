@@ -10,23 +10,32 @@ set(VOLT_CORE_SOURCES
     native/core/logger.cpp
     native/core/emulator_loop.cpp
     native/core/emulator_diagnostics.cpp
+    native/core/guest_process.cpp
     native/cpu/aarch64_decoder.cpp
     native/cpu/aarch64_executor.cpp
     native/cpu/aarch64_runner.cpp
     native/cpu/svc.cpp
     native/cpu/svc_table.cpp
     native/hle/service_manager.cpp
+    native/hle/scheduler.cpp
     native/hle/svc_dispatcher.cpp
     native/hle/hid_input.cpp
     native/hle/system_timer.cpp
     native/gpu/gpu_state.cpp
+    native/gpu/maxwell_3d.cpp
+    native/gpu/vertex_fetch.cpp
     native/gpu/gpu_cmd_parser.cpp
     native/gpu/gpu_cmd_queue.cpp
     native/loader/lz4_decode.cpp
     native/loader/nso_loader.cpp
+    native/loader/nro_loader.cpp
     native/loader/rom_loader.cpp
+    native/loader/nca_reader.cpp
+    native/loader/partition_fs.cpp
+    native/loader/romfs_reader.cpp
     native/loader/vfs_archive.cpp
     native/vulkan/vk_context.cpp
+    native/vulkan/android_presenter.cpp
 )
 
 set(VOLT_CORE_INCLUDES
@@ -35,6 +44,7 @@ set(VOLT_CORE_INCLUDES
     native/hle
     native/gpu
     native/loader
+    native/vulkan
 )
 
 include_directories(${CMAKE_CURRENT_SOURCE_DIR}/native/vulkan)
@@ -44,7 +54,7 @@ add_library(volt_nx SHARED
     native/hle/volt_touch_input.cpp
 )
 target_include_directories(volt_nx PRIVATE ${VOLT_CORE_INCLUDES})
-target_link_libraries(volt_nx PRIVATE log dl)
+target_link_libraries(volt_nx PRIVATE log dl android vulkan)
 
 if(NOT ANDROID)
     add_executable(volt_nx_test

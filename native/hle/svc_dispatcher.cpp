@@ -7,9 +7,11 @@
 #include "memory.h"
 #include "nso_loader.h"
 #include "service_manager.h"
+#include "scheduler.h"
 #include "system_timer.h"
 #include "vfs_archive.h"
 #include <algorithm>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -49,14 +51,16 @@ SvcDispatcher::SvcDispatcher(ServiceManager& services,
                              SystemTimer* timer,
                              GpuCmdQueue* gpuQueue,
                              GpuState* gpuState,
-                             const VfsArchive* vfs)
+                             const VfsArchive* vfs,
+                             HleScheduler* scheduler)
     : services_(services),
       hid_(hid),
       mem_(mem),
       timer_(timer),
       gpuQueue_(gpuQueue),
       gpuState_(gpuState),
-      vfs_(vfs) {}
+      vfs_(vfs),
+      scheduler_(scheduler) {}
 
 SvcDispatchOutcome SvcDispatcher::dispatch(uint16_t svcImm, CpuContext& cpu) const {
     SvcDispatchOutcome out{};
@@ -121,7 +125,11 @@ SvcDispatchOutcome SvcDispatcher::dispatch(uint16_t svcImm, CpuContext& cpu) con
             uint64_t pbAddr = cpu.getX(0);
             uint64_t pbSize = cpu.getX(1);
 
-            if (gpuQueue_ == nullptr || gpuState_ == nullptr || pbSize == 0ULL) {
+            // Validate guest address range and packet alignment before queueing.
+            if (gpuQueue_ == nullptr || gpuState_ == nullptr || pbAddr == 0ULL ||
+                pbSize == 0ULL || (pbSize & 3ULL) != 0ULL ||
+                pbSize > GpuCmdQueue::kMaxPushbufferBytes ||
+                !mem_.inBounds(pbAddr, static_cast<size_t>(pbSize))) {
                 cpu.setX(0, SVC_RESULT_GPU_ERR);
                 cpu.setX(1, 0ULL);
                 out.handled = true;
@@ -129,9 +137,31 @@ SvcDispatchOutcome SvcDispatcher::dispatch(uint16_t svcImm, CpuContext& cpu) con
                 return out;
             }
 
-            gpuQueue_->submit(pbAddr, pbSize);
+            if (!gpuQueue_->submit(pbAddr, pbSize)) {
+                cpu.setX(0, SVC_RESULT_GPU_ERR);
+                cpu.setX(1, 0ULL);
+                out.handled = true;
+                out.resultCode = SVC_RESULT_GPU_ERR;
+                return out;
+            }
             GpuSubmission sub{};
-            if (!gpuQueue_->pop(sub) || !processGpuPushbuffer(mem_, sub.addr, sub.sizeBytes, *gpuState_)) {
+            bool submitted = false;
+            if (gpuQueue_->pop(sub)) {
+                // Maxwell packets are decoded transactionally: unsupported methods
+                // cannot leave half-applied register state in the active GPU context.
+                GpuState stagedGpu(*gpuState_);
+                Maxwell3DProcessor stagedMaxwell(maxwell_);
+                if (stagedMaxwell.submit(mem_, sub.addr, sub.sizeBytes, stagedGpu)) {
+                    *gpuState_ = stagedGpu;
+                    maxwell_ = stagedMaxwell;
+                    submitted = true;
+                } else {
+                    // Retain the small project test protocol while native Maxwell
+                    // method decoding is brought up incrementally.
+                    submitted = processGpuPushbuffer(mem_, sub.addr, sub.sizeBytes, *gpuState_);
+                }
+            }
+            if (!submitted) {
                 cpu.setX(0, SVC_RESULT_GPU_ERR);
                 cpu.setX(1, 0ULL);
                 out.handled = true;
@@ -253,38 +283,85 @@ SvcDispatchOutcome SvcDispatcher::dispatch(uint16_t svcImm, CpuContext& cpu) con
         }
 
         case SVC_CREATE_THREAD: {
-            static uint64_t nextThreadHandle = 0x2000ULL;
+            const uint64_t entryPc = cpu.getX(1);
+            const uint64_t argument = cpu.getX(2);
+            const uint64_t stackTop = cpu.getX(3);
+            const int priority = static_cast<int>(std::min<uint64_t>(cpu.getX(4), 63ULL));
+            if (scheduler_ == nullptr || entryPc == 0ULL || stackTop == 0ULL) {
+                cpu.setX(0, SVC_RESULT_UNHANDLED);
+                cpu.setX(1, 0ULL);
+                out.handled = false;
+                out.resultCode = SVC_RESULT_UNHANDLED;
+                return out;
+            }
+            CpuContext child;
+            child.reset(entryPc, stackTop);
+            child.setX(0, argument);
+            const uint32_t handle = scheduler_->spawnThread("guest-thread-" +
+                std::to_string(scheduler_->threadCount() + 1U), child, priority);
+            if (handle == 0U) {
+                cpu.setX(0, SVC_RESULT_MEM_FAULT);
+                cpu.setX(1, 0ULL);
+                out.handled = true;
+                out.resultCode = SVC_RESULT_MEM_FAULT;
+                return out;
+            }
             cpu.setX(0, SVC_RESULT_OK);
-            cpu.setX(1, nextThreadHandle++);
+            cpu.setX(1, handle);
             out.handled = true;
             out.resultCode = SVC_RESULT_OK;
             return out;
         }
 
         case SVC_START_THREAD: {
+            const uint32_t handle = static_cast<uint32_t>(cpu.getX(0));
+            if (scheduler_ == nullptr || !scheduler_->startThread(handle)) {
+                cpu.setX(0, SVC_RESULT_NOT_FOUND);
+                out.handled = true;
+                out.resultCode = SVC_RESULT_NOT_FOUND;
+                return out;
+            }
             cpu.setX(0, SVC_RESULT_OK);
             out.handled = true;
             out.resultCode = SVC_RESULT_OK;
+            return out;
+        }
+
+        // Address-space remapping and synchronization objects remain unsupported.
+        case SVC_SET_MEMORY_ATTRIBUTE:
+        case SVC_MAP_MEMORY:
+        case SVC_QUERY_MEMORY:
+        case SVC_WAIT_SYNCHRONIZATION: {
+            cpu.setX(0, SVC_RESULT_UNHANDLED);
+            out.handled = false;
+            out.resultCode = SVC_RESULT_UNHANDLED;
             return out;
         }
 
         case SVC_SET_HEAP_SIZE: {
             constexpr uint64_t kHeapBase = 0x00A00000ULL;
-            uint64_t reqSize = cpu.getX(1);
-            if (reqSize > 0ULL && reqSize <= (8ULL * 1024ULL * 1024ULL)) {
-                mem_.mapRegion(kHeapBase, static_cast<size_t>(reqSize), "guest_heap", false);
+            const uint64_t outAddr = cpu.getX(0);
+            const uint64_t reqSize = cpu.getX(1);
+            if (reqSize == 0ULL || reqSize > std::numeric_limits<size_t>::max() ||
+                !mem_.isRegionAvailable(kHeapBase, static_cast<size_t>(reqSize)) ||
+                !mem_.inBounds(outAddr, sizeof(uint64_t))) {
+                cpu.setX(0, SVC_RESULT_MEM_FAULT);
+                out.handled = true;
+                out.resultCode = SVC_RESULT_MEM_FAULT;
+                return out;
             }
-            cpu.setX(0, SVC_RESULT_OK);
-            cpu.setX(1, kHeapBase);
-            out.handled = true;
-            out.resultCode = SVC_RESULT_OK;
-            return out;
-        }
 
-        case SVC_SET_MEMORY_ATTRIBUTE:
-        case SVC_MAP_MEMORY:
-        case SVC_QUERY_MEMORY:
-        case SVC_WAIT_SYNCHRONIZATION: {
+            // Write the base address to the guest output pointer (little-endian).
+            uint8_t resultBytes[8]{};
+            for (size_t i = 0; i < sizeof(resultBytes); ++i)
+                resultBytes[i] = static_cast<uint8_t>(kHeapBase >> (i * 8U));
+            if (mem_.writeBytes(outAddr, resultBytes, sizeof(resultBytes)) != sizeof(resultBytes)) {
+                cpu.setX(0, SVC_RESULT_MEM_FAULT);
+                out.handled = true;
+                out.resultCode = SVC_RESULT_MEM_FAULT;
+                return out;
+            }
+            mem_.mapRegion(kHeapBase, static_cast<size_t>(reqSize), "guest_heap", false);
             cpu.setX(0, SVC_RESULT_OK);
             out.handled = true;
             out.resultCode = SVC_RESULT_OK;
@@ -300,7 +377,8 @@ SvcDispatchOutcome SvcDispatcher::dispatch(uint16_t svcImm, CpuContext& cpu) con
         }
 
         default: {
-            cpu.setX(0, SVC_RESULT_OK);
+            // Never expose an unsupported SVC as success to guest code.
+            cpu.setX(0, SVC_RESULT_UNHANDLED);
             out.handled = false;
             out.shouldStop = false;
             out.resultCode = SVC_RESULT_UNHANDLED;

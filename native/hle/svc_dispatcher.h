@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include "maxwell_3d.h"
 
 class CpuContext;
 class GpuCmdQueue;
@@ -8,6 +9,7 @@ class HidInput;
 class Memory;
 class ServiceManager;
 class SystemTimer;
+class HleScheduler;
 class VfsArchive;
 
 // Codigos SVC do core HLE do VOLT-NX e SVCs essenciais do Horizon (AArch64):
@@ -20,8 +22,8 @@ class VfsArchive;
 // 0x07: MapNsoFromVfs(pathAddr in X0, maxLen in X1, baseAddr in X2) -> status in X0
 // 0x08: AdvanceFrames(frames in X0, fps in X1) -> status in X0, totalTicks in X1
 // 0x09: VfsExists(pathAddr in X0, maxLen in X1) -> status in X0, exists(0/1) in X1
-// 0x0B: CreateThread -> status in X0, handle in X1
-// 0x0C: StartThread -> status in X0
+// 0x0B: CreateThread(entry X1, arg X2, stackTop X3, priority X4) -> status X0, handle X1
+// 0x0C: StartThread(handle X0) -> status X0
 // 0x13: SetHeapSize(outAddr in X0, size in X1) -> status in X0, heapBase in X1
 // 0x15: SetMemoryAttribute -> status in X0
 // 0x16: MapMemory -> status in X0
@@ -62,7 +64,8 @@ public:
                   SystemTimer* timer = nullptr,
                   GpuCmdQueue* gpuQueue = nullptr,
                   GpuState* gpuState = nullptr,
-                  const VfsArchive* vfs = nullptr);
+                  const VfsArchive* vfs = nullptr,
+                  HleScheduler* scheduler = nullptr);
 
     SvcDispatchOutcome dispatch(uint16_t svcImm, CpuContext& cpu) const;
 
@@ -74,4 +77,6 @@ private:
     GpuCmdQueue* gpuQueue_ = nullptr;
     GpuState* gpuState_ = nullptr;
     const VfsArchive* vfs_ = nullptr;
+    HleScheduler* scheduler_ = nullptr;
+    mutable Maxwell3DProcessor maxwell_;
 };
