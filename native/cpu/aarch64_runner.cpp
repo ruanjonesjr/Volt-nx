@@ -231,6 +231,34 @@ Aarch64RunResult Aarch64Runner::stepOnce(CpuContext& cpu, Memory& mem) {
         return res;
     }
 
+    // Conditional select family: CSEL, CSINC, CSINV and CSNEG (W/X forms).
+    if ((insn & 0x1FE00C00U) == 0x1A800000U) {
+        const bool is64 = ((insn >> 31) & 1U) != 0U;
+        const bool invert = ((insn >> 30) & 1U) != 0U;
+        const bool increment = ((insn >> 10) & 1U) != 0U;
+        const size_t rm = static_cast<size_t>((insn >> 16) & 0x1FU);
+        const size_t rn = static_cast<size_t>((insn >> 5) & 0x1FU);
+        const size_t rd = static_cast<size_t>(insn & 0x1FU);
+        const uint32_t cond = (insn >> 12) & 0xFU;
+        const uint64_t lhs = rn == 31U ? 0ULL : cpu.getX(rn);
+        uint64_t rhs = rm == 31U ? 0ULL : cpu.getX(rm);
+        uint64_t result = lhs;
+
+        if (!evaluateCondition(cond, cpu.nzcv())) {
+            if (!is64) rhs &= 0xFFFFFFFFULL;
+            if (invert) rhs = ~rhs;
+            if (increment) rhs += 1ULL;
+            result = rhs;
+        }
+
+        if (!is64) result &= 0xFFFFFFFFULL;
+        cpu.setX(rd, result);
+        cpu.recordInstruction();
+        cpu.advancePc(4ULL);
+        res.stepsExecuted = 1ULL;
+        return res;
+    }
+
     // LDP / STP (64-bit integer pair): offset, pre-index and post-index.
     if ((insn & 0x3A000000U) == 0x28000000U &&
         ((insn >> 26) & 1U) == 0U && ((insn >> 30) & 0x3U) == 0x2U) {

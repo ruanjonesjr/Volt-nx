@@ -211,6 +211,43 @@ int main() {
     assert(cpu.getX(1) == 77ULL);
 
 
+    // 11. Conditional select family chooses the correct operand and transform.
+    {
+        const uint64_t selectAddr = 0x1000E400ULL;
+        std::vector<uint8_t> selectCode;
+        pushWordLe(selectCode, 0xD28000A0U); // MOVZ X0, #5
+        pushWordLe(selectCode, 0xD28000E1U); // MOVZ X1, #7
+        auto encodeSelect = [](uint32_t base, uint32_t rd) {
+            return base | (1U << 16) | rd;
+        };
+        pushWordLe(selectCode, encodeSelect(0x9A800000U, 2U)); // CSEL X2, X0, X1, EQ
+        pushWordLe(selectCode, encodeSelect(0x9A800400U, 3U)); // CSINC X3, X0, X1, EQ
+        pushWordLe(selectCode, encodeSelect(0xDA800000U, 4U)); // CSINV X4, X0, X1, EQ
+        pushWordLe(selectCode, encodeSelect(0xDA800400U, 5U)); // CSNEG X5, X0, X1, EQ
+        pushWordLe(selectCode, encodeSelect(0x9A800000U, 6U)); // CSEL X6, X0, X1, EQ
+        pushWordLe(selectCode, encodeSelect(0x9A800400U, 7U)); // CSINC X7, X0, X1, EQ
+        pushWordLe(selectCode, encodeSelect(0xDA800000U, 8U)); // CSINV X8, X0, X1, EQ
+        pushWordLe(selectCode, encodeSelect(0xDA800400U, 9U)); // CSNEG X9, X0, X1, EQ
+        pushWordLe(selectCode, 0xD4000301U); // SVC exit
+        assert(mem.writeBytes(selectAddr, selectCode));
+        cpu.reset(selectAddr, 0x1000F000ULL);
+        cpu.nzcv().z = true;
+        // First four instructions take the true path; then switch EQ off before the false-path cases.
+        EmulatorLoopResult selectTrue = emuLoop.run(cpu, mem, 6ULL, 1ULL);
+        assert(selectTrue.stopReason == EmulatorStopReason::BudgetExhausted);
+        assert(cpu.getX(2) == 5ULL);
+        assert(cpu.getX(3) == 5ULL);
+        assert(cpu.getX(4) == 5ULL);
+        assert(cpu.getX(5) == 5ULL);
+        cpu.nzcv().z = false;
+        EmulatorLoopResult selectFalse = emuLoop.run(cpu, mem, 8ULL, 1ULL);
+        assert(selectFalse.stopReason == EmulatorStopReason::ExitedByGuest);
+        assert(cpu.getX(6) == 7ULL);
+        assert(cpu.getX(7) == 8ULL);
+        assert(cpu.getX(8) == ~7ULL);
+        assert(cpu.getX(9) == static_cast<uint64_t>(-7LL));
+    }
+
     // 11a. STP pre-index and LDP post-index preserve register pairs and restore SP.
     {
         const uint64_t pairAddr = 0x1000E480ULL;
