@@ -442,8 +442,8 @@ int main() {
     pushWordLe(extPb, 2U);
     pushWordLe(extPb, 512U);
     pushWordLe(extPb, 512U);
-    pushWordLe(extPb, 0x5000U);
-    pushWordLe(extPb, 0x1000U);
+    pushWordLe(extPb, 0x10005000U);
+    pushWordLe(extPb, 0U);
     // SET_BLEND_STATE: enabled=1, src=6, dst=7
     pushWordLe(extPb, 0x00080000U);
     pushWordLe(extPb, 1U);
