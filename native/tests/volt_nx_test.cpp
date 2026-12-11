@@ -1054,6 +1054,28 @@ int main() {
         assert(cpu.getX(4) == 0x8ULL);
     }
 
+    // 36. Scheduler starts empty, respects priority, waits and termination.
+    {
+        HleScheduler scheduler;
+        assert(scheduler.threadCount() == 0U);
+        const uint32_t low = scheduler.spawnThread("low", 0x1000U, 40);
+        const uint32_t high = scheduler.spawnThread("high", 0x2000U, 10);
+        const uint32_t peer = scheduler.spawnThread("peer", 0x3000U, 10);
+        assert(low != 0U && high != 0U && peer != 0U);
+        assert(scheduler.spawnThread("", 0x4000U, 1) == 0U);
+        scheduler.tick();
+        assert(scheduler.activeThreadId() == high);
+        assert(scheduler.findThread(high)->slicesRan == 1U);
+        assert(scheduler.setWaiting(high, true));
+        scheduler.tick();
+        assert(scheduler.activeThreadId() == peer);
+        assert(scheduler.terminateThread(peer));
+        scheduler.tick();
+        assert(scheduler.activeThreadId() == low);
+        assert(scheduler.findThread(peer)->state == ThreadState::Terminated);
+        assert(!scheduler.setWaiting(peer, false));
+    }
+
     std::cout << "volt_nx_test OK | " << timer.summary() << "\n";
     return 0;
 }

@@ -3,11 +3,7 @@
 #include <string>
 #include <vector>
 
-enum class ThreadState {
-    Ready,
-    Running,
-    Waiting
-};
+enum class ThreadState { Ready, Running, Waiting, Terminated };
 
 struct EmulatedThread {
     uint32_t id = 0;
@@ -20,11 +16,16 @@ struct EmulatedThread {
 
 class HleScheduler {
 public:
-    HleScheduler();
+    HleScheduler() = default;
 
     uint32_t spawnThread(const std::string& name, uint64_t entryPc, int priority = 32);
+    bool startThread(uint32_t id);
+    bool setWaiting(uint32_t id, bool waiting);
+    bool terminateThread(uint32_t id);
     void tick(uint64_t deltaTicks = 1);
 
+    const EmulatedThread* findThread(uint32_t id) const;
+    uint32_t activeThreadId() const;
     uint64_t totalTicks() const { return ticks_; }
     size_t threadCount() const { return threads_.size(); }
     std::string activeThreadName() const;
