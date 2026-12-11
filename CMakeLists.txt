@@ -20,6 +20,7 @@ set(VOLT_CORE_SOURCES
     native/gpu/gpu_cmd_queue.cpp
     native/loader/nso_loader.cpp
     native/loader/vfs_archive.cpp
+    native/vulkan/vk_context.cpp
 )
 
 set(VOLT_CORE_INCLUDES
@@ -30,12 +31,13 @@ set(VOLT_CORE_INCLUDES
     native/loader
 )
 
+include_directories(${CMAKE_CURRENT_SOURCE_DIR}/native/vulkan)
 add_library(volt_nx SHARED
     ${VOLT_CORE_SOURCES}
     android/jni/volt_nx_jni.cpp
 )
 target_include_directories(volt_nx PRIVATE ${VOLT_CORE_INCLUDES})
-target_link_libraries(volt_nx PRIVATE log)
+target_link_libraries(volt_nx PRIVATE log dl)
 
 if(NOT ANDROID)
     add_executable(volt_nx_test

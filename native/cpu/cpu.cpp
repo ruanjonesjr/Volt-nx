@@ -18,6 +18,14 @@ void Cpu::reset() {
     instructionsExecuted = 0;
 }
 
+void Cpu::initGuestEnvironment(uint64_t entryPc, uint64_t stackTop, uint64_t tlsAddr) {
+    reset();
+    pc = entryPc;
+    sp = (stackTop != 0ULL) ? (stackTop & ~0xFULL) : 0x00800000ULL;
+    x[28] = tlsAddr;
+    x[30] = 0ULL;
+}
+
 bool Cpu::step(Memory& mem) {
     if (hlt) return false;
 

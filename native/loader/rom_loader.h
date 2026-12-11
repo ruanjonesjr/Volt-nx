@@ -18,6 +18,8 @@ struct RomInfo {
     std::string format = "Desconhecido";
     uint64_t sizeBytes = 0;
     std::string titleName;
+    size_t ncaCount = 0;
+    size_t romfsCount = 0;
     std::vector<Pfs0Entry> pfs0Entries;
 };
 

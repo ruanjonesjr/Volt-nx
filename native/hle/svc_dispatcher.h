@@ -10,7 +10,7 @@ class ServiceManager;
 class SystemTimer;
 class VfsArchive;
 
-// Codigos SVC do core HLE do VOLT-NX:
+// Codigos SVC do core HLE do VOLT-NX e SVCs essenciais do Horizon (AArch64):
 // 0x01: QueryServicePort(nameAddr in X0, maxLen in X1) -> status in X0, portHandle in X1
 // 0x02: GetHidState() -> status in X0, buttons in X1, packedSticks in X2
 // 0x03: SetHidButtons(buttonsMask in X0) -> status in X0
@@ -20,7 +20,14 @@ class VfsArchive;
 // 0x07: MapNsoFromVfs(pathAddr in X0, maxLen in X1, baseAddr in X2) -> status in X0
 // 0x08: AdvanceFrames(frames in X0, fps in X1) -> status in X0, totalTicks in X1
 // 0x09: VfsExists(pathAddr in X0, maxLen in X1) -> status in X0, exists(0/1) in X1
-// 0x18: Exit / Breakpoint signal -> status in X0 (0)
+// 0x0B: CreateThread -> status in X0, handle in X1
+// 0x0C: StartThread -> status in X0
+// 0x13: SetHeapSize(outAddr in X0, size in X1) -> status in X0, heapBase in X1
+// 0x15: SetMemoryAttribute -> status in X0
+// 0x16: MapMemory -> status in X0
+// 0x18: ExitThread / Breakpoint signal -> status in X0 (0)
+// 0x1A: QueryMemory -> status in X0
+// 0x1E: WaitSynchronization -> status in X0
 enum SvcCode : uint16_t {
     SVC_QUERY_SERVICE_PORT     = 0x01U,
     SVC_GET_HID_STATE          = 0x02U,
@@ -31,7 +38,14 @@ enum SvcCode : uint16_t {
     SVC_MAP_NSO_FROM_VFS       = 0x07U,
     SVC_ADVANCE_FRAMES         = 0x08U,
     SVC_VFS_EXISTS             = 0x09U,
-    SVC_EXIT_THREAD            = 0x18U
+    SVC_CREATE_THREAD          = 0x0BU,
+    SVC_START_THREAD           = 0x0CU,
+    SVC_SET_HEAP_SIZE          = 0x13U,
+    SVC_SET_MEMORY_ATTRIBUTE   = 0x15U,
+    SVC_MAP_MEMORY             = 0x16U,
+    SVC_EXIT_THREAD            = 0x18U,
+    SVC_QUERY_MEMORY           = 0x1AU,
+    SVC_WAIT_SYNCHRONIZATION   = 0x1EU
 };
 
 struct SvcDispatchOutcome {

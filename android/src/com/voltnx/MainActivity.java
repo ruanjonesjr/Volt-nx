@@ -185,7 +185,15 @@ public class MainActivity extends Activity {
     }
 
     private String copyUriToCache(Uri uri) {
-        File outFile = new File(getCacheDir(), "selected_rom.nsp");
+        String ext = ".nsp";
+          String rawName = uri.getLastPathSegment();
+          if (rawName != null && rawName.contains(".")) {
+              String candidate = rawName.substring(rawName.lastIndexOf('.')).replaceAll("[^a-zA-Z0-9.]", "");
+              if (candidate.length() >= 2 && candidate.length() <= 8) {
+                  ext = candidate;
+              }
+          }
+          File outFile = new File(getCacheDir(), "selected_rom" + ext);
         try (InputStream in = getContentResolver().openInputStream(uri);
              OutputStream out = new FileOutputStream(outFile)) {
             if (in == null) return null;
@@ -201,4 +209,3 @@ public class MainActivity extends Activity {
         }
     }
     }
-}

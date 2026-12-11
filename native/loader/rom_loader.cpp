@@ -107,6 +107,38 @@ RomInfo inspectRomFile(const std::string& path) {
                     pe.size = fSize;
                     info.pfs0Entries.push_back(pe);
 
+                    bool isNcaName = pe.name.size() >= 4 &&
+                        pe.name.compare(pe.name.size() - 4, 4, ".nca") == 0;
+                    bool isRomfsName = pe.name.find("romfs") != std::string::npos ||
+                        pe.name.find("RomFS") != std::string::npos;
+
+                    uint8_t entryMagic[4]{};
+                    bool hasMagic = false;
+                    if (fSize >= 8 && pe.offset + 8 <= info.sizeBytes) {
+                        std::streampos prevPos = f.tellg();
+                        f.seekg(static_cast<std::streamoff>(pe.offset), std::ios::beg);
+                        if (f.read(reinterpret_cast<char*>(entryMagic), 4)) {
+                            hasMagic = true;
+                        }
+                        if (prevPos != std::streampos(-1)) {
+                            f.clear();
+                            f.seekg(prevPos);
+                        }
+                    }
+
+                    bool isNcaMagic = hasMagic &&
+                        (std::memcmp(entryMagic, "NCA3", 4) == 0 ||
+                         std::memcmp(entryMagic, "NCA2", 4) == 0 ||
+                         std::memcmp(entryMagic, "NCA0", 4) == 0);
+                    bool isRomfsMagic = hasMagic && std::memcmp(entryMagic, "IVFC", 4) == 0;
+
+                    if (isNcaName || isNcaMagic) {
+                        ++info.ncaCount;
+                    }
+                    if (isRomfsName || isRomfsMagic) {
+                        ++info.romfsCount;
+                    }
+
                     if (name == "control.nacp" && fSize >= 0x3020 && pe.offset + 0x3020 <= info.sizeBytes) {
                         uint8_t nacpChunk[0x100]{};
                         f.seekg(static_cast<std::streamoff>(pe.offset + 0x3000), std::ios::beg);
@@ -150,6 +182,7 @@ bool loadPfs0EntryToMemory(
     if (e.size == 0 || e.offset + e.size > rom.sizeBytes) return false;
     if (!mem.inBounds(dstAddr, static_cast<size_t>(std::min<uint64_t>(e.size, mem.size())))) return false;
 
+    if (dstAddr >= mem.size()) return false;
     size_t toRead = static_cast<size_t>(std::min<uint64_t>(e.size, mem.size() - static_cast<size_t>(dstAddr)));
     std::ifstream f(path, std::ios::binary);
     if (!f.is_open()) return false;

@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <string>
 
 enum HidButton : uint64_t {
     HID_BTN_A = (1ULL << 0),
@@ -35,6 +36,7 @@ public:
     void setRightStick(int32_t x, int32_t y) { rightStick_ = {x, y}; }
     AnalogStick leftStick() const { return leftStick_; }
     AnalogStick rightStick() const { return rightStick_; }
+    std::string summary() const;
 
 private:
     uint64_t buttons_ = 0ULL;

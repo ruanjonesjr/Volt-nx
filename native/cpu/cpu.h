@@ -18,6 +18,7 @@ struct Cpu {
     uint64_t instructionsExecuted = 0;
 
     void reset();
+    void initGuestEnvironment(uint64_t entryPc, uint64_t stackTop, uint64_t tlsAddr = 0x00900000ULL);
     bool step(Memory& mem);
     size_t run(Memory& mem, uint64_t entryPoint, size_t maxSteps = 1000);
     void dumpRegisters() const;

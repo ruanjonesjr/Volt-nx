@@ -42,6 +42,9 @@ public:
     uint64_t frameCount() const { return frameCount_; }
     uint64_t drawCalls() const { return drawCalls_; }
     uint64_t clearCalls() const { return clearCalls_; }
+      uint32_t lastClearColor() const { return lastClearColor_; }
+      uint64_t totalVertices() const { return totalVertices_; }
+      uint64_t totalInstances() const { return totalInstances_; }
     BlendState blendState() const { return blendState_; }
     ScissorRect scissorRect() const { return scissor_; }
     bool hasTexture(uint32_t slot) const;
@@ -59,6 +62,9 @@ private:
     uint64_t frameCount_ = 0ULL;
     uint64_t drawCalls_ = 0ULL;
     uint64_t clearCalls_ = 0ULL;
+      uint32_t lastClearColor_ = 0U;
+      uint64_t totalVertices_ = 0ULL;
+      uint64_t totalInstances_ = 0ULL;
 
     BlendState blendState_{};
     ScissorRect scissor_{0, 0, 1280, 720};

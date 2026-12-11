@@ -16,3 +16,11 @@ bool VfsArchive::readFile(const std::string& virtualPath, std::vector<uint8_t>& 
     out = it->second;
     return true;
 }
+
+bool VfsArchive::removeFile(const std::string& virtualPath) {
+    return files_.erase(virtualPath) > 0;
+}
+
+size_t VfsArchive::fileCount() const {
+    return files_.size();
+}

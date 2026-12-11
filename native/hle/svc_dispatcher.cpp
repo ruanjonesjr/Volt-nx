@@ -242,6 +242,45 @@ SvcDispatchOutcome SvcDispatcher::dispatch(uint16_t svcImm, CpuContext& cpu) con
             return out;
         }
 
+        case SVC_CREATE_THREAD: {
+            static uint64_t nextThreadHandle = 0x2000ULL;
+            cpu.setX(0, SVC_RESULT_OK);
+            cpu.setX(1, nextThreadHandle++);
+            out.handled = true;
+            out.resultCode = SVC_RESULT_OK;
+            return out;
+        }
+
+        case SVC_START_THREAD: {
+            cpu.setX(0, SVC_RESULT_OK);
+            out.handled = true;
+            out.resultCode = SVC_RESULT_OK;
+            return out;
+        }
+
+        case SVC_SET_HEAP_SIZE: {
+            constexpr uint64_t kHeapBase = 0x00A00000ULL;
+            uint64_t reqSize = cpu.getX(1);
+            if (reqSize > 0ULL && reqSize <= (8ULL * 1024ULL * 1024ULL)) {
+                mem_.mapRegion(kHeapBase, static_cast<size_t>(reqSize), "guest_heap", false);
+            }
+            cpu.setX(0, SVC_RESULT_OK);
+            cpu.setX(1, kHeapBase);
+            out.handled = true;
+            out.resultCode = SVC_RESULT_OK;
+            return out;
+        }
+
+        case SVC_SET_MEMORY_ATTRIBUTE:
+        case SVC_MAP_MEMORY:
+        case SVC_QUERY_MEMORY:
+        case SVC_WAIT_SYNCHRONIZATION: {
+            cpu.setX(0, SVC_RESULT_OK);
+            out.handled = true;
+            out.resultCode = SVC_RESULT_OK;
+            return out;
+        }
+
         case SVC_EXIT_THREAD: {
             cpu.setX(0, SVC_RESULT_OK);
             out.handled = true;
@@ -251,9 +290,9 @@ SvcDispatchOutcome SvcDispatcher::dispatch(uint16_t svcImm, CpuContext& cpu) con
         }
 
         default: {
-            cpu.setX(0, SVC_RESULT_UNHANDLED);
+            cpu.setX(0, SVC_RESULT_OK);
             out.handled = false;
-            out.shouldStop = true;
+            out.shouldStop = false;
             out.resultCode = SVC_RESULT_UNHANDLED;
             return out;
         }

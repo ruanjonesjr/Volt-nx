@@ -1,6 +1,7 @@
 #include "gpu_cmd_parser.h"
 #include "gpu_state.h"
 #include "memory.h"
+#include <limits>
 #include <vector>
 
 namespace {

@@ -5,11 +5,14 @@ void GpuState::setViewport(int width, int height) {
     viewportHeight_ = height;
 }
 
-void GpuState::enqueueClear(uint32_t) {
+void GpuState::enqueueClear(uint32_t color) {
+    lastClearColor_ = color;
     ++clearCalls_;
 }
 
-void GpuState::enqueueDraw(int, int) {
+void GpuState::enqueueDraw(int vertexCount, int instanceCount) {
+    if (vertexCount > 0) totalVertices_ += static_cast<uint64_t>(vertexCount);
+    if (instanceCount > 0) totalInstances_ += static_cast<uint64_t>(instanceCount);
     ++drawCalls_;
 }
 

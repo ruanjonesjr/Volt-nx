@@ -1,5 +1,8 @@
 #include "nso_loader.h"
+#include "lz4_decode.h"
 #include "memory.h"
+#include <cstdint>
+#include <vector>
 
 namespace {
 uint32_t u32Le(const std::vector<uint8_t>& b, size_t off) {
@@ -35,16 +38,43 @@ bool NsoLoader::mapIntoMemory(const std::vector<uint8_t>& bytes, uint64_t baseAd
     NsoHeaderInfo hdr;
     if (!parseHeader(bytes, hdr)) return false;
 
-    auto copySegment = [&](uint32_t fileOff, uint32_t memOff, uint32_t size) -> bool {
-        if (size == 0U) return true;
-        if (static_cast<size_t>(fileOff) + static_cast<size_t>(size) > bytes.size()) return false;
-        std::vector<uint8_t> slice(bytes.begin() + fileOff, bytes.begin() + fileOff + size);
-        return mem.writeBytes(baseAddr + memOff, slice.data(), slice.size()) == slice.size();
+    uint32_t textCompSize = (bytes.size() >= 0x64) ? u32Le(bytes, 0x60) : hdr.textSize;
+    uint32_t roCompSize   = (bytes.size() >= 0x68) ? u32Le(bytes, 0x64) : hdr.roSize;
+    uint32_t dataCompSize = (bytes.size() >= 0x6C) ? u32Le(bytes, 0x68) : hdr.dataSize;
+
+    auto mapSegment = [&](uint32_t fileOff, uint32_t memOff, uint32_t rawSize, uint32_t compSize, bool isLz4) -> bool {
+        if (rawSize == 0U) return true;
+        uint32_t readLen = isLz4 ? compSize : rawSize;
+        if (readLen == 0U) return false;
+        const size_t fOff = static_cast<size_t>(fileOff);
+          const size_t rLen = static_cast<size_t>(readLen);
+          if (fOff > bytes.size() || rLen > bytes.size() - fOff) return false;
+          if (static_cast<uint64_t>(memOff) > UINT64_MAX - baseAddr) return false;
+
+        if (!isLz4) {
+            return mem.writeBytes(baseAddr + memOff, bytes.data() + fileOff, rawSize) == rawSize;
+        }
+
+        std::vector<uint8_t> decompressed(rawSize, 0U);
+        Lz4DecodeResult dec = decompressLz4Block(
+            bytes.data() + fileOff,
+            static_cast<size_t>(compSize),
+            decompressed.data(),
+            decompressed.size()
+        );
+        if (!dec.ok || dec.bytesWritten != static_cast<size_t>(rawSize)) {
+            return false;
+        }
+        return mem.writeBytes(baseAddr + memOff, decompressed.data(), decompressed.size()) == decompressed.size();
     };
 
-    if (!copySegment(hdr.textOffset, hdr.textMemOffset, hdr.textSize)) return false;
-    if (!copySegment(hdr.roOffset, hdr.roMemOffset, hdr.roSize)) return false;
-    if (!copySegment(hdr.dataOffset, hdr.dataMemOffset, hdr.dataSize)) return false;
+    bool textLz4 = (hdr.flags & (1U << 0)) != 0U;
+    bool roLz4   = (hdr.flags & (1U << 1)) != 0U;
+    bool dataLz4 = (hdr.flags & (1U << 2)) != 0U;
+
+    if (!mapSegment(hdr.textOffset, hdr.textMemOffset, hdr.textSize, textCompSize, textLz4)) return false;
+    if (!mapSegment(hdr.roOffset, hdr.roMemOffset, hdr.roSize, roCompSize, roLz4)) return false;
+    if (!mapSegment(hdr.dataOffset, hdr.dataMemOffset, hdr.dataSize, dataCompSize, dataLz4)) return false;
 
     if (outInfo) *outInfo = hdr;
     return true;
