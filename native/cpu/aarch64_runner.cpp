@@ -675,6 +675,41 @@ Aarch64RunResult Aarch64Runner::stepOnce(CpuContext& cpu, Memory& mem) {
         return res;
     }
 
+    // Signed byte/halfword/word loads with unsigned-immediate addressing.
+    // LDRSB/LDRSH support both Wt and Xt destinations; LDRSW targets Xt.
+    {
+        const uint32_t op = insn & 0xFFC00000U;
+        unsigned accessBytes = 0U;
+        unsigned destinationBits = 0U;
+        if (op == 0x39800000U) { accessBytes = 1U; destinationBits = 64U; } // LDRSB Xt
+        else if (op == 0x39C00000U) { accessBytes = 1U; destinationBits = 32U; } // LDRSB Wt
+        else if (op == 0x79800000U) { accessBytes = 2U; destinationBits = 64U; } // LDRSH Xt
+        else if (op == 0x79C00000U) { accessBytes = 2U; destinationBits = 32U; } // LDRSH Wt
+        else if (op == 0xB9800000U) { accessBytes = 4U; destinationBits = 64U; } // LDRSW Xt
+
+        if (accessBytes != 0U) {
+            const uint64_t imm12 = (insn >> 10) & 0xFFFU;
+            const uint64_t address = (static_cast<size_t>((insn >> 5) & 0x1FU) == 31U
+                ? cpu.getSp() : cpu.getX((insn >> 5) & 0x1FU)) + imm12 * accessBytes;
+            uint8_t bytes[4]{};
+            if (mem.readBytes(address, bytes, accessBytes) != accessBytes) {
+                res.stopReason = Aarch64StopReason::MemoryFault;
+                return res;
+            }
+            uint64_t raw = 0ULL;
+            for (unsigned i = 0; i < accessBytes; ++i)
+                raw |= static_cast<uint64_t>(bytes[i]) << (i * 8U);
+            const unsigned signWidth = accessBytes * 8U;
+            uint64_t value = static_cast<uint64_t>(signExtend64(raw, signWidth));
+            if (destinationBits == 32U) value &= 0xFFFFFFFFULL;
+            cpu.setX(insn & 0x1FU, value);
+            cpu.recordInstruction();
+            cpu.advancePc(4ULL);
+            res.stepsExecuted = 1ULL;
+            return res;
+        }
+    }
+
     // STRB / LDRB (8-bit unsigned immediate)
     if ((insn & 0xFFC00000U) == 0x39000000U || (insn & 0xFFC00000U) == 0x39400000U) {
         bool isLoad = ((insn >> 22) & 0x1U) != 0U;
