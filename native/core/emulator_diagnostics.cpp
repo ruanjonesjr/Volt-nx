@@ -28,8 +28,8 @@ std::string EmulatorDiagnostics::buildSummary(const CpuContext* cpu,
     oss << std::hex << std::uppercase;
 
     if (cpu != nullptr) {
-        oss << "CPU[PC=0x" << cpu->pc
-            << " SP=0x" << cpu->sp
+        oss << "CPU[PC=0x" << cpu->pc()
+            << " SP=0x" << cpu->sp()
             << " X0=0x" << cpu->x[0]
             << " NZCV=" << formatPstateFlags(cpu->pstate)
             << (cpu->halted ? " HALTED" : "")
