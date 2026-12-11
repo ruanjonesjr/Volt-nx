@@ -3,7 +3,13 @@
 #include <cstdint>
 #include <string>
 #include <vector>
+
+// Android platform declarations must be enabled before including Vulkan headers.
+#ifndef VK_USE_PLATFORM_ANDROID_KHR
+#define VK_USE_PLATFORM_ANDROID_KHR
+#endif
 #include <vulkan/vulkan.h>
+#include <vulkan/vulkan_android.h>
 
 class AndroidVulkanPresenter {
 public:
