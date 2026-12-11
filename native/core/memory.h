@@ -21,6 +21,9 @@ public:
     void write32(uint64_t addr, uint32_t val);
 
     size_t writeBytes(uint64_t addr, const uint8_t* src, size_t count);
+    size_t writeBytes(uint64_t addr, const std::vector<uint8_t>& src) {
+        return writeBytes(addr, src.data(), src.size());
+    }
     size_t readBytes(uint64_t addr, uint8_t* dst, size_t count) const;
 
     size_t size() const { return data_.size(); }

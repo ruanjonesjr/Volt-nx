@@ -29,6 +29,12 @@ struct CpuContext {
         instructions = 0ULL;
     }
 
+    void reset(uint64_t entryPc, uint64_t stackTop) {
+        reset();
+        pc_reg = entryPc;
+        sp_reg = stackTop;
+    }
+
     uint64_t getX(size_t idx) const {
         return (idx < x.size()) ? x[idx] : 0ULL;
     }
