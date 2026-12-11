@@ -54,5 +54,33 @@ int main() {
         assert(cpu.x[0] == 1);
         assert(!cpu.flagN && cpu.flagZ && cpu.flagC && !cpu.flagV);
     }
+    // All signed/unsigned condition families consume the full NZCV state.
+    {
+        Cpu cpu;
+        cpu.flagN = false; cpu.flagZ = false; cpu.flagC = true; cpu.flagV = false;
+        runOne(0x54000040U, cpu); // B.HI +8
+        assert(cpu.pc == 12U);
+    }
+    {
+        Cpu cpu;
+        cpu.flagN = true; cpu.flagZ = false; cpu.flagC = false; cpu.flagV = true;
+        runOne(0x54000040U, cpu); // B.HI must not branch when C=0
+        assert(cpu.pc == 8U);
+    }
+    // 32-bit ADDS W0, W0, #1 detects signed overflow at INT32_MAX.
+    {
+        Cpu cpu;
+        cpu.x[0] = 0x7FFFFFFFULL;
+        runOne(0x31000400U, cpu);
+        assert(cpu.x[0] == 0x80000000ULL);
+        assert(cpu.flagN && !cpu.flagZ && !cpu.flagC && cpu.flagV);
+    }
+    // ADD/SUB immediate bit 22 shifts the immediate by twelve.
+    {
+        Cpu cpu;
+        cpu.x[0] = 0x1000ULL;
+        runOne(0x91400400U, cpu); // ADD X0, X0, #1, LSL #12
+        assert(cpu.x[0] == 0x2000ULL);
+    }
     return 0;
 }
