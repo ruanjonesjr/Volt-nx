@@ -398,7 +398,7 @@ int main() {
     assert(vfsSvcRes.stopReason == EmulatorStopReason::ExitedByGuest);
     assert(cpu.getX(0) == 0ULL);
     uint8_t mappedCheck[4]{};
-    assert(mem.readBytes(nsoDstBase, mappedCheck, sizeof(mappedCheck)) == sizeof(mappedCheck));
+    assert(mem.readBytes(nsoDstBase + 0x100U, mappedCheck, sizeof(mappedCheck)) == sizeof(mappedCheck));
     assert(mappedCheck[0] == 0x1FU && mappedCheck[3] == 0xD5U);
 
 
