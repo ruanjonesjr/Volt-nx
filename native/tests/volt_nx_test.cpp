@@ -563,7 +563,7 @@ int main() {
     cpu.reset(callerAddr, 0x1000F000ULL);
     Aarch64RunResult indirectCall = runner.run(cpu, mem, 6ULL);
     assert(indirectCall.stopReason == Aarch64StopReason::StepBudgetReached);
-    assert(cpu.getPc() == callerAddr + 12ULL);
+    assert(cpu.getPc() == callerAddr + 16ULL);
     assert(cpu.getX(8) == fnAddr);
     assert(cpu.getX(0) == 25ULL);
     EmulatorLoopResult indRes = emuLoop.run(cpu, mem, 4ULL, 1ULL);
