@@ -24,13 +24,17 @@ bool Memory::isMapped(uint64_t base, size_t regionSize) const {
     if (regionSize == 0U || !inBounds(base, regionSize)) return false;
     const uint64_t end = base + static_cast<uint64_t>(regionSize);
     uint64_t cursor = base;
-    for (const MappedRegion& region : regions_) {
-        const uint64_t regionEnd = region.base + static_cast<uint64_t>(region.size);
-        if (regionEnd <= cursor || region.base > cursor) continue;
-        cursor = std::min(end, regionEnd);
-        if (cursor == end) return true;
+    while (cursor < end) {
+        uint64_t furthest = cursor;
+        for (const MappedRegion& region : regions_) {
+            const uint64_t regionEnd = region.base + static_cast<uint64_t>(region.size);
+            if (region.base <= cursor && regionEnd > furthest)
+                furthest = std::min(end, regionEnd);
+        }
+        if (furthest == cursor) return false;
+        cursor = furthest;
     }
-    return false;
+    return true;
 }
 
 bool Memory::isExecutable(uint64_t address, size_t instructionSize) const {
@@ -79,10 +83,6 @@ bool Memory::mapRegion(uint64_t base, size_t regionSize, const std::string& labe
                        bool executable) {
     if (!isRegionAvailable(base, regionSize)) return false;
     regions_.push_back(MappedRegion{base, regionSize, label, executable});
-    std::sort(regions_.begin(), regions_.end(),
-              [](const MappedRegion& a, const MappedRegion& b) {
-                  return a.base < b.base;
-              });
     return true;
 }
 
@@ -95,8 +95,4 @@ void Memory::rollback(size_t checkpointIndex) {
                         region.size, 0U);
     }
     regions_.resize(checkpointIndex);
-    std::sort(regions_.begin(), regions_.end(),
-              [](const MappedRegion& a, const MappedRegion& b) {
-                  return a.base < b.base;
-              });
 }

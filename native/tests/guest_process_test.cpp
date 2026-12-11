@@ -51,5 +51,28 @@ int main() {
         assert(process.mainThread().getPc() == 0x20000);
         assert(memory.read32(0x20000) == 0xD503201FU);
     }
+    {
+        std::vector<uint8_t> nro(0x48, 0);
+        nro[0x10] = 'N'; nro[0x11] = 'R'; nro[0x12] = 'O'; nro[0x13] = '0';
+        put32(nro, 0x18, static_cast<uint32_t>(nro.size()));
+        put32(nro, 0x20, 0x40); put32(nro, 0x24, 4);
+        put32(nro, 0x28, 0x48); put32(nro, 0x2c, 0);
+        put32(nro, 0x30, 0x48); put32(nro, 0x34, 0);
+        put32(nro, 0x38, 0);
+        put32(nro, 0x40, 0xD503201FU);
+        Memory memory(2U * 1024U * 1024U);
+        const uint64_t stackBase = memory.size() - 0x10000U;
+        assert(memory.mapRegion(stackBase, 0x10000U, "reserved"));
+        const size_t before = memory.regions().size();
+        GuestProcess process;
+        GuestProcessConfig config;
+        config.imageBase = 0x30000;
+        config.stackSize = 0x10000;
+        assert(!process.loadNro(nro, memory, config));
+        assert(!process.isLoaded());
+        assert(memory.regions().size() == before);
+        assert(memory.isRegionAvailable(config.imageBase, 0x44));
+        assert(memory.read32(config.imageBase + 0x40) == 0U);
+    }
     return 0;
 }
