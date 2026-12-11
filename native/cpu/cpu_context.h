@@ -17,6 +17,16 @@ struct CpuContext {
         halted = false;
     }
 
+    uint64_t getX(size_t idx) const {
+        return (idx < x.size()) ? x[idx] : 0ULL;
+    }
+
+    void setX(size_t idx, uint64_t val) {
+        if (idx < x.size()) {
+            x[idx] = val;
+        }
+    }
+
     void setPc(uint64_t newPc) { pc = newPc; }
     uint64_t getPc() const { return pc; }
 
