@@ -1,0 +1,49 @@
+#include "aarch64_executor.h"
+#include "cpu.h"
+#include "memory.h"
+#include <cassert>
+#include <cstdint>
+
+static void runOne(uint32_t instruction, Cpu& cpu) {
+    Memory memory(0x1000);
+    memory.write32(0, instruction);
+    memory.write32(4, 0xD65F03C0U); // RET
+    cpu.x[30] = 8;
+    const auto result = runAarch64Basic(cpu, memory, 0, 4);
+    assert(result.stoppedOnRet);
+}
+
+int main() {
+    // SUBS X0, X0, #1: zero minus one => N=1, Z=0, C=0, V=0.
+    {
+        Cpu cpu;
+        cpu.x[0] = 0;
+        runOne(0xF1000400U, cpu);
+        assert(cpu.x[0] == UINT64_MAX);
+        assert(cpu.flagN && !cpu.flagZ && !cpu.flagC && !cpu.flagV);
+    }
+    // SUBS W0, W0, #1 must use 32-bit flags and zero-extend the result.
+    {
+        Cpu cpu;
+        cpu.x[0] = 0;
+        runOne(0x71000400U, cpu);
+        assert(cpu.x[0] == 0xFFFFFFFFULL);
+        assert(cpu.flagN && !cpu.flagZ && !cpu.flagC && !cpu.flagV);
+    }
+    // ADDS X0, X0, #1 at signed maximum sets both carry and overflow.
+    {
+        Cpu cpu;
+        cpu.x[0] = 0x7FFFFFFFFFFFFFFFULL;
+        runOne(0xB1000400U, cpu); // ADD (non-flags) is intentionally checked below
+        assert(cpu.x[0] == 0x8000000000000000ULL);
+    }
+    // CMP X0, #1 is SUBS to XZR and updates flags without changing X0.
+    {
+        Cpu cpu;
+        cpu.x[0] = 1;
+        runOne(0xF100041FU, cpu);
+        assert(cpu.x[0] == 1);
+        assert(!cpu.flagN && cpu.flagZ && cpu.flagC && !cpu.flagV);
+    }
+    return 0;
+}

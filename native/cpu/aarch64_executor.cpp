@@ -252,10 +252,12 @@ Aarch64ExecStats runAarch64Basic(Cpu& cpu, Memory& mem, uint64_t entryPc, size_t
             case Aarch64InstKind::AddSubImm: {
                 bool isSub = ((raw >> 30) & 1) != 0;
                 uint64_t base = readRegOrSp(cpu, inst.rn);
-                uint64_t res = isSub ? (base - inst.imm) : (base + inst.imm);
+                const uint64_t mask = inst.is64Bit ? ~0ULL : 0xFFFFFFFFULL;
+                base &= mask;
+                uint64_t res = (isSub ? (base - inst.imm) : (base + inst.imm)) & mask;
                 writeRegOrSp(cpu, inst.rd, res);
                 if (((raw >> 29) & 1) != 0) {
-                    setAddSubFlags(cpu, base, inst.imm, res, isSub, true);
+                    setAddSubFlags(cpu, base, inst.imm, res, isSub, inst.is64Bit);
                 }
                 cpu.pc = nextPc;
                 break;
@@ -294,6 +296,8 @@ Aarch64ExecStats runAarch64Basic(Cpu& cpu, Memory& mem, uint64_t entryPc, size_t
                 cpu.flagZ = (res == 0ULL);
                 cpu.flagN = inst.is64Bit ? (((res >> 63) & 1ULL) != 0ULL)
                                         : (((res >> 31) & 1ULL) != 0ULL);
+                cpu.flagC = false;
+                cpu.flagV = false;
                 writeGprZero(cpu, inst.rd, res);
                 cpu.pc = nextPc;
                 break;
@@ -301,8 +305,10 @@ Aarch64ExecStats runAarch64Basic(Cpu& cpu, Memory& mem, uint64_t entryPc, size_t
 
             case Aarch64InstKind::CompareImm: {
                 uint64_t base = readRegOrSp(cpu, inst.rn);
-                uint64_t diff = base - inst.imm;
-                setAddSubFlags(cpu, base, inst.imm, diff, true, true);
+                const uint64_t mask = inst.is64Bit ? ~0ULL : 0xFFFFFFFFULL;
+                base &= mask;
+                uint64_t diff = (base - inst.imm) & mask;
+                setAddSubFlags(cpu, base, inst.imm, diff, true, inst.is64Bit);
                 if (inst.rd < 31) {
                     writeRegOrSp(cpu, inst.rd, diff);
                 }

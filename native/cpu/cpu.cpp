@@ -14,8 +14,6 @@ void Cpu::reset() {
     svcCount = 0;
     flagZ = false;
     flagN = false;
-    flagC = false;
-    flagV = false;
     hlt = false;
     instructionsExecuted = 0;
 }
@@ -154,7 +152,7 @@ size_t Cpu::run(Memory& mem, uint64_t entryPoint, size_t maxSteps) {
 void Cpu::dumpRegisters() const {
     std::cout << "  [CPU Dump] PC=0x" << std::hex << pc << " SP=0x" << sp
               << " LR=0x" << x[30]
-              << " N=" << flagN << " Z=" << flagZ << " C=" << flagC << " V=" << flagV
+              << " Z=" << flagZ << " N=" << flagN
               << " SVCs=" << std::dec << svcCount
               << " HLT=" << hlt << " Insts=" << instructionsExecuted << "\n";
     for (int i = 0; i < 8; ++i) {

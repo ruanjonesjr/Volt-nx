@@ -14,8 +14,6 @@ struct Cpu {
     uint64_t svcCount = 0;
     bool flagZ = false;
     bool flagN = false;
-    bool flagC = false;
-    bool flagV = false;
     bool hlt = false;
     uint64_t instructionsExecuted = 0;
 
