@@ -658,6 +658,40 @@ Aarch64RunResult Aarch64Runner::stepOnce(CpuContext& cpu, Memory& mem) {
         return res;
     }
 
+    // STRH / LDRH (16-bit unsigned immediate).
+    if ((insn & 0xFFC00000U) == 0x79000000U ||
+        (insn & 0xFFC00000U) == 0x79400000U) {
+        const bool isLoad = ((insn >> 22) & 1U) != 0U;
+        const uint64_t offset = static_cast<uint64_t>((insn >> 10) & 0xFFFU) * 2ULL;
+        const size_t rn = static_cast<size_t>((insn >> 5) & 0x1FU);
+        const size_t rt = static_cast<size_t>(insn & 0x1FU);
+        const uint64_t base = rn == 31U ? cpu.getSp() : cpu.getX(rn);
+        const uint64_t address = base + offset;
+        if (isLoad) {
+            uint8_t bytes[2]{};
+            if (mem.readBytes(address, bytes, sizeof(bytes)) != sizeof(bytes)) {
+                res.stopReason = Aarch64StopReason::MemoryFault;
+                return res;
+            }
+            cpu.setX(rt, static_cast<uint64_t>(bytes[0]) |
+                         (static_cast<uint64_t>(bytes[1]) << 8U));
+        } else {
+            const uint64_t value = rt == 31U ? 0ULL : cpu.getX(rt);
+            const uint8_t bytes[2] = {
+                static_cast<uint8_t>(value & 0xFFU),
+                static_cast<uint8_t>((value >> 8U) & 0xFFU)
+            };
+            if (mem.writeBytes(address, bytes, sizeof(bytes)) != sizeof(bytes)) {
+                res.stopReason = Aarch64StopReason::MemoryFault;
+                return res;
+            }
+        }
+        cpu.recordInstruction();
+        cpu.advancePc(4ULL);
+        res.stepsExecuted = 1ULL;
+        return res;
+    }
+
     // STRW / LDRW (32-bit unsigned immediate)
     if ((insn & 0xFFC00000U) == 0xB9000000U || (insn & 0xFFC00000U) == 0xB9400000U) {
         bool isLoad = ((insn >> 22) & 0x1U) != 0U;

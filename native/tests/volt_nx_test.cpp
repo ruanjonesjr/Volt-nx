@@ -701,6 +701,26 @@ int main() {
       b[0x24]=0xff;b[0x25]=0xff;b[0x26]=0xff;b[0x27]=0x7f;assert(!NroLoader::parseHeader(b,h));
     }
 
+    // 28. 16-bit STRH/LDRH unsigned-immediate round trip.
+    {
+        const uint64_t halfAddr = 0x1000F400ULL;
+        std::vector<uint8_t> halfProg;
+        pushWordLe(halfProg, 0xD29E8000U); // MOVZ X0, #0xF400
+        pushWordLe(halfProg, 0xF2A20000U); // MOVK X0, #0x1000, LSL #16
+        pushWordLe(halfProg, 0xD299B1A1U); // MOVZ X1, #0xCD8D
+        pushWordLe(halfProg, 0x79000401U); // STRH W1, [X0, #2]
+        pushWordLe(halfProg, 0x79400402U); // LDRH W2, [X0, #2]
+        pushWordLe(halfProg, 0xD4000301U); // SVC exit
+        assert(mem.writeBytes(halfAddr, halfProg));
+        cpu.reset(halfAddr, 0x1000F800ULL);
+        EmulatorLoopResult halfRes = emuLoop.run(cpu, mem, 16ULL, 1ULL);
+        assert(halfRes.stopReason == EmulatorStopReason::ExitedByGuest);
+        assert(cpu.getX(2) == 0xCD8DULL);
+        uint8_t halfBytes[2]{};
+        assert(mem.readBytes(0x1000F402ULL, halfBytes, sizeof(halfBytes)) == sizeof(halfBytes));
+        assert(halfBytes[0] == 0x8D && halfBytes[1] == 0xCD);
+    }
+
     std::cout << "volt_nx_test OK | " << timer.summary() << "\n";
     return 0;
 }
