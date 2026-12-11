@@ -18,6 +18,7 @@
 #include "guest_process.h"
 #include "gpu_cmd_queue.h"
 #include "gpu_state.h"
+#include "scheduler.h"
 #include "hid_input.h"
 #include "memory.h"
 #include "rom_loader.h"
@@ -43,7 +44,6 @@ std::atomic<bool> g_guestStopRequested{true};
 std::atomic<bool> g_surfaceAttached{false};
 
 constexpr uint64_t kRomLoadBaseAddr = 0x00100000ULL;
-constexpr uint64_t kDefaultStackAddr = 0x00800000ULL;
 
 const char* stopReasonToString(EmulatorStopReason reason) {
     switch (reason) {
@@ -52,6 +52,7 @@ const char* stopReasonToString(EmulatorStopReason reason) {
         case EmulatorStopReason::UnhandledSvc:       return "UnhandledSvc";
         case EmulatorStopReason::InvalidInstruction: return "InvalidInstruction";
         case EmulatorStopReason::MemoryFault:        return "MemoryFault";
+        case EmulatorStopReason::NoRunnableThreads:  return "NoRunnableThreads";
         default:                                     return "Unknown";
     }
 }
@@ -126,17 +127,23 @@ Java_com_voltnx_MainActivity_nativeRunRom(JNIEnv* env, jobject, jstring jRomPath
         return env->NewStringUTF("Execução não iniciada: Surface da tela de jogo não foi anexada.");
     }
 
+    HleScheduler scheduler;
+    const uint32_t mainThreadId = scheduler.spawnThread("main", process.mainThread(), processConfig.priority);
+    if (mainThreadId == 0U || !scheduler.startThread(mainThreadId)) {
+        return env->NewStringUTF("ERRO: não foi possível criar a thread principal do processo.");
+    }
     CpuContext cpu = process.mainThread();
-    SvcDispatcher dispatcher(g_services, g_hid, mem, &g_timer, &g_gpuQueue, &g_gpuState, &g_vfs);
+    SvcDispatcher dispatcher(g_services, g_hid, mem, &g_timer, &g_gpuQueue, &g_gpuState, &g_vfs, &scheduler);
     EmulatorLoop loop(g_runner, dispatcher, &g_timer);
     // Keep the guest alive across bounded execution slices. Android calls this
     // JNI method from its boot worker; detaching the game surface requests stop.
     EmulatorLoopResult res{};
     constexpr uint64_t kExecutionSliceSteps = 100000ULL;
     while (!g_guestStopRequested.load()) {
-        res = loop.run(cpu, mem, kExecutionSliceSteps, 10ULL);
+        res = loop.runScheduled(scheduler, mem, kExecutionSliceSteps, 20000ULL, 10ULL);
         if (res.stopReason != EmulatorStopReason::BudgetExhausted) break;
     }
+    if (const EmulatedThread* mainThread = scheduler.findThread(mainThreadId)) cpu = mainThread->context;
     char buf[1200];
     std::snprintf(buf, sizeof(buf),
         "Fmt=%s (%s) | Entry=%s (%zu B, pc=0x%llX, loaded=%s) | Stop=%s | Steps=%llu | SVC=%llu (last=0x%X, res=0x%X) | %s | %s",
