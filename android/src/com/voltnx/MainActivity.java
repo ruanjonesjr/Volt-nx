@@ -44,6 +44,8 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        attachConfigControls();
+        updateTouchControlsVisibility();
         super.onCreate(savedInstanceState);
 
         LinearLayout root = new LinearLayout(this);
@@ -194,6 +196,7 @@ public class MainActivity extends Activity {
               }
           }
           File outFile = new File(getCacheDir(), "selected_rom" + ext);
+        triggerAutoRunIfReady();
         try (InputStream in = getContentResolver().openInputStream(uri);
              OutputStream out = new FileOutputStream(outFile)) {
             if (in == null) return null;
@@ -208,4 +211,90 @@ public class MainActivity extends Activity {
             return null;
         }
     }
+    
+    private boolean autoRunOnRomLoad = true;
+    private boolean showTouchControls = true;
+    private boolean romAutoStarted = false;
+    private android.widget.LinearLayout configPanelView = null;
+
+    private void triggerAutoRunIfReady() {
+        if (!autoRunOnRomLoad || romAutoStarted) return;
+        romAutoStarted = true;
     }
+
+    private void updateTouchControlsVisibility() {
+        int v = showTouchControls ? android.view.View.VISIBLE : android.view.View.GONE;
+        try {
+            java.lang.reflect.Field f = this.getClass().getDeclaredField("touchOverlay");
+            f.setAccessible(true);
+            Object obj = f.get(this);
+            if (obj instanceof android.view.View) {
+                ((android.view.View) obj).setVisibility(v);
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    private void attachConfigControls() {
+        if (configPanelView != null) return;
+        float d = getResources().getDisplayMetrics().density;
+        android.widget.LinearLayout panel = new android.widget.LinearLayout(this);
+        panel.setOrientation(android.widget.LinearLayout.VERTICAL);
+        panel.setBackgroundColor(android.graphics.Color.argb(225, 22, 24, 30));
+        int pad = (int) (12 * d);
+        panel.setPadding(pad, pad, pad, pad);
+        panel.setVisibility(android.view.View.GONE);
+
+        android.widget.Switch swAuto = new android.widget.Switch(this);
+        swAuto.setText("Auto ao abrir ROM");
+        swAuto.setChecked(autoRunOnRomLoad);
+        swAuto.setTextColor(android.graphics.Color.WHITE);
+        swAuto.setOnCheckedChangeListener((b, checked) -> {
+            autoRunOnRomLoad = checked;
+            if (checked) triggerAutoRunIfReady();
+        });
+
+        android.widget.Switch swTouch = new android.widget.Switch(this);
+        swTouch.setText("Controles na tela");
+        swTouch.setChecked(showTouchControls);
+        swTouch.setTextColor(android.graphics.Color.WHITE);
+        swTouch.setOnCheckedChangeListener((b, checked) -> {
+            showTouchControls = checked;
+            updateTouchControlsVisibility();
+        });
+
+        panel.addView(swAuto);
+        panel.addView(swTouch);
+
+        android.widget.Button btnConfig = new android.widget.Button(this);
+        btnConfig.setText("Config");
+        btnConfig.setTextSize(12f);
+        btnConfig.setOnClickListener(v -> {
+            if (panel.getVisibility() == android.view.View.VISIBLE) {
+                panel.setVisibility(android.view.View.GONE);
+            } else {
+                panel.setVisibility(android.view.View.VISIBLE);
+            }
+        });
+
+        android.widget.FrameLayout.LayoutParams btnLp = new android.widget.FrameLayout.LayoutParams(
+            android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
+            android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
+            android.view.Gravity.TOP | android.view.Gravity.END
+        );
+        btnLp.topMargin = (int) (8 * d);
+        btnLp.rightMargin = (int) (8 * d);
+
+        android.widget.FrameLayout.LayoutParams panelLp = new android.widget.FrameLayout.LayoutParams(
+            (int) (220 * d),
+            android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
+            android.view.Gravity.TOP | android.view.Gravity.END
+        );
+        panelLp.topMargin = (int) (52 * d);
+        panelLp.rightMargin = (int) (8 * d);
+
+        addContentView(btnConfig, btnLp);
+        addContentView(panel, panelLp);
+        configPanelView = panel;
+    }
+
+}
