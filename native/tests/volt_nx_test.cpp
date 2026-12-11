@@ -2,6 +2,7 @@
 #include <iostream>
 #include <sstream>
 #include <string>
+#include <utility>
 #include "partition_fs.h"
 #include "nca_reader.h"
 #include "romfs_reader.h"
