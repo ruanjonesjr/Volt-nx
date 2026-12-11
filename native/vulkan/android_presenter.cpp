@@ -38,8 +38,14 @@ bool AndroidVulkanPresenter::attach(ANativeWindow* window, uint32_t width, uint3
     window_ = window; // Recebe a referência criada por ANativeWindow_fromSurface.
     width_ = std::max(1U, width);
     height_ = std::max(1U, height);
-    ANativeWindow_setBuffersGeometry(window_, static_cast<int32_t>(width_),
-                                     static_cast<int32_t>(height_), WINDOW_FORMAT_RGBA_8888);
+    const int geometryResult = ANativeWindow_setBuffersGeometry(
+        window_, static_cast<int32_t>(width_), static_cast<int32_t>(height_),
+        WINDOW_FORMAT_RGBA_8888);
+    if (geometryResult < 0) {
+        status_ = "ANativeWindow_setBuffersGeometry falhou";
+        detach();
+        return false;
+    }
     if (!createInstanceAndSurface() || !selectDeviceAndQueue() ||
         !createSwapchain() || !createRenderResources()) {
         detach();
@@ -186,8 +192,25 @@ bool AndroidVulkanPresenter::createSwapchain() {
     info.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
     info.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
     info.preTransform = caps.currentTransform;
-    info.compositeAlpha = (caps.supportedCompositeAlpha & VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR)
-        ? VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR : VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
+    const VkCompositeAlphaFlagBitsKHR alphaCandidates[] = {
+        VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR,
+        VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR,
+        VK_COMPOSITE_ALPHA_POST_MULTIPLIED_BIT_KHR,
+        VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR
+    };
+    bool alphaSelected = false;
+    for (VkCompositeAlphaFlagBitsKHR candidate : alphaCandidates) {
+        if ((caps.supportedCompositeAlpha & candidate) != 0U) {
+            info.compositeAlpha = candidate;
+            alphaSelected = true;
+            break;
+        }
+    }
+    if (!alphaSelected) {
+        status_ = "Surface não oferece modo de composição alpha compatível";
+        return false;
+    }
+    // FIFO is the only present mode guaranteed by the Vulkan specification.
     info.presentMode = VK_PRESENT_MODE_FIFO_KHR;
     info.clipped = VK_TRUE;
     result = createSwapchain_(device_, &info, nullptr, &swapchain_);
