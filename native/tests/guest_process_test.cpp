@@ -11,12 +11,12 @@ static void put32(std::vector<uint8_t>& bytes, size_t offset, uint32_t value) {
 
 int main() {
     {
-        std::vector<uint8_t> nro(0x44, 0);
+        std::vector<uint8_t> nro(0x48, 0);
         nro[0x10] = 'N'; nro[0x11] = 'R'; nro[0x12] = 'O'; nro[0x13] = '0';
         put32(nro, 0x18, static_cast<uint32_t>(nro.size()));
         put32(nro, 0x20, 0x40); put32(nro, 0x24, 4);
-        put32(nro, 0x28, 0x44); put32(nro, 0x2c, 0);
-        put32(nro, 0x30, 0x44); put32(nro, 0x34, 0);
+        put32(nro, 0x28, 0x48); put32(nro, 0x2c, 0);
+        put32(nro, 0x30, 0x48); put32(nro, 0x34, 0);
         put32(nro, 0x38, 0);
         put32(nro, 0x40, 0xD503201FU); // NOP
         Memory memory(2U * 1024U * 1024U);
