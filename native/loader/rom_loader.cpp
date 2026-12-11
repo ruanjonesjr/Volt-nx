@@ -153,7 +153,17 @@ RomInfo inspectRomFile(const std::string& path) {
                                     if (readPartitionFs(f, absolute, section.size, pfs)) {
                                         section.filesystemParsed = true;
                                         section.filesystemEntryCount = pfs.entryCount;
-                                        section.status = "PartitionFS analisado; entradas indexadas";
+                                        section.filesystemEntries.reserve(pfs.entries.size());
+                                        for (const auto& entry : pfs.entries) {
+                                            NcaFilesystemEntry indexed;
+                                            indexed.name = entry.name;
+                                            indexed.offset = entry.offset;
+                                            indexed.size = entry.size;
+                                            section.filesystemEntries.push_back(std::move(indexed));
+                                        }
+                                        section.status = "PartitionFS analisado; " +
+                                            std::to_string(section.filesystemEntries.size()) +
+                                            " entradas indexadas";
                                     } else {
                                         section.status = pfs.status;
                                     }
