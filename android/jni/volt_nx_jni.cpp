@@ -1,4 +1,5 @@
 #include "volt_touch_input.h"
+#include <android/native_window_jni.h>
 #include <dlfcn.h>
 #include <jni.h>
 #include <cstdint>
@@ -21,6 +22,7 @@
 #include "system_timer.h"
 #include "vfs_archive.h"
 #include "vk_context.h"
+#include "android_presenter.h"
 
 namespace {
 SystemTimer g_timer;
@@ -30,6 +32,7 @@ GpuCmdQueue g_gpuQueue;
 GpuState g_gpuState;
 VfsArchive g_vfs;
 VkContext g_vkContext;
+AndroidVulkanPresenter g_presenter;
 Aarch64Runner g_runner;
 uint64_t g_buttons = 0ULL;
 
@@ -49,65 +52,54 @@ const char* stopReasonToString(EmulatorStopReason reason) {
 } // namespace
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_voltnx_MainActivity_nativeSetButtons(JNIEnv* /*env*/, jobject /*thiz*/, jlong buttons) {
+Java_com_voltnx_MainActivity_nativeSetButtons(JNIEnv*, jobject, jlong buttons) {
     g_buttons = static_cast<uint64_t>(buttons);
     g_hid.setButtons(g_buttons);
 }
 
 extern "C" JNIEXPORT jlong JNICALL
-Java_com_voltnx_MainActivity_nativeAdvanceTicks(JNIEnv* /*env*/, jobject /*thiz*/, jlong frames) {
+Java_com_voltnx_MainActivity_nativeAdvanceTicks(JNIEnv*, jobject, jlong frames) {
     uint64_t safeFrames = frames > 0 ? static_cast<uint64_t>(frames) : 0ULL;
     return static_cast<jlong>(g_timer.advanceFrames(safeFrames, 60ULL));
 }
 
 extern "C" JNIEXPORT jstring JNICALL
-Java_com_voltnx_MainActivity_nativeGetStatus(JNIEnv* env, jobject /*thiz*/, jlong buttons) {
+Java_com_voltnx_MainActivity_nativeGetStatus(JNIEnv* env, jobject, jlong buttons) {
     g_buttons = static_cast<uint64_t>(buttons);
     g_hid.setButtons(g_buttons);
     g_vkContext.syncFromGpuState(g_gpuState);
-    std::string info = g_timer.summary() + " | HID=0x" + std::to_string(g_buttons) + " | " + g_vkContext.summary();
+    std::string info = g_timer.summary() + " | HID=0x" + std::to_string(g_buttons) +
+        " | " + g_vkContext.summary() + " | Presenter=" + g_presenter.status() +
+        " | GPU=" + g_presenter.gpuName() + " | Presented=" + std::to_string(g_presenter.presentedFrames());
     return env->NewStringUTF(info.c_str());
 }
 
 extern "C" JNIEXPORT jstring JNICALL
-Java_com_voltnx_MainActivity_nativeRunRom(JNIEnv* env, jobject /*thiz*/, jstring jRomPath, jlong frames, jlong buttons) {
+Java_com_voltnx_MainActivity_nativeRunRom(JNIEnv* env, jobject, jstring jRomPath, jlong frames, jlong buttons) {
     std::string romPath;
     if (jRomPath != nullptr) {
         const char* chars = env->GetStringUTFChars(jRomPath, nullptr);
-        if (chars != nullptr) {
-            romPath.assign(chars);
-            env->ReleaseStringUTFChars(jRomPath, chars);
-        }
+        if (chars != nullptr) { romPath.assign(chars); env->ReleaseStringUTFChars(jRomPath, chars); }
     }
-
     uint64_t safeFrames = frames > 0 ? static_cast<uint64_t>(frames) : 1ULL;
     g_buttons = static_cast<uint64_t>(buttons);
     g_hid.setButtons(g_buttons);
     g_timer.advanceFrames(safeFrames, 60ULL);
-
-    if (romPath.empty()) {
-        std::string msg = "ERRO: Caminho de ROM vazio | " + g_timer.summary();
-        return env->NewStringUTF(msg.c_str());
-    }
+    if (romPath.empty()) return env->NewStringUTF("ERRO: Caminho de ROM vazio");
 
     RomInfo rom = inspectRomFile(romPath);
-    if (!rom.ok) {
-        std::string msg = "ERRO: Falha ao abrir/inspecionar ROM em " + romPath + " | " + g_timer.summary();
-        return env->NewStringUTF(msg.c_str());
-    }
+    if (!rom.ok) return env->NewStringUTF(("ERRO: Falha ao inspecionar ROM | " + g_timer.summary()).c_str());
 
     Memory mem(16ULL * 1024ULL * 1024ULL);
     mem.mapRegion(kRomLoadBaseAddr, 4ULL * 1024ULL * 1024ULL, "rom_exec", true);
     mem.mapRegion(kDefaultStackAddr - 0x10000ULL, 0x20000ULL, "guest_stack", false);
-
     std::string entryName;
     size_t loadedBytes = 0;
     bool loaded = loadMainExecutable(romPath, rom, mem, kRomLoadBaseAddr, &entryName, &loadedBytes);
-
     if (!loaded) {
         std::string reason = "ROM reconhecida (" + rom.format + "), mas nenhum executável NSO/NRO independente foi encontrado. "
             "Este build ainda não decodifica/descriptografa NCA nem monta ExeFS; o jogo não foi iniciado. "
-            "Entry selecionada: " + (entryName.empty() ? std::string("nenhuma") : entryName) +
+            "Entry: " + (entryName.empty() ? std::string("nenhuma") : entryName) +
             " | NCA=" + std::to_string(rom.ncaCount) + " | " + formatSizeHuman(rom.sizeBytes);
         return env->NewStringUTF(reason.c_str());
     }
@@ -116,66 +108,43 @@ Java_com_voltnx_MainActivity_nativeRunRom(JNIEnv* env, jobject /*thiz*/, jstring
     cpu.reset();
     cpu.setPc(kRomLoadBaseAddr);
     cpu.setSp(kDefaultStackAddr);
-
     SvcDispatcher dispatcher(g_services, g_hid, mem, &g_timer, &g_gpuQueue, &g_gpuState, &g_vfs);
     EmulatorLoop loop(g_runner, dispatcher, &g_timer);
-
-    uint64_t maxSteps = safeFrames * 1000ULL;
-    EmulatorLoopResult res = loop.run(cpu, mem, maxSteps, 10ULL);
-
-    char buf[1024];
-    std::snprintf(
-        buf,
-        sizeof(buf),
-        "Fmt=%s (%s) | Entry=%s (%zu B, loaded=%s) | Stop=%s | Steps=%llu | SVC=%llu (last=0x%X, res=0x%X) | %s",
-        rom.format.c_str(),
-        formatSizeHuman(rom.sizeBytes).c_str(),
-        entryName.empty() ? "none" : entryName.c_str(),
-        loadedBytes,
-        loaded ? "yes" : "no",
-        stopReasonToString(res.stopReason),
-        static_cast<unsigned long long>(res.totalSteps),
-        static_cast<unsigned long long>(res.svcCount),
-        static_cast<unsigned int>(res.lastSvcImm),
+    EmulatorLoopResult res = loop.run(cpu, mem, safeFrames * 1000ULL, 10ULL);
+    char buf[1200];
+    std::snprintf(buf, sizeof(buf),
+        "Fmt=%s (%s) | Entry=%s (%zu B, loaded=%s) | Stop=%s | Steps=%llu | SVC=%llu (last=0x%X, res=0x%X) | %s | %s",
+        rom.format.c_str(), formatSizeHuman(rom.sizeBytes).c_str(),
+        entryName.empty() ? "none" : entryName.c_str(), loadedBytes, loaded ? "yes" : "no",
+        stopReasonToString(res.stopReason), static_cast<unsigned long long>(res.totalSteps),
+        static_cast<unsigned long long>(res.svcCount), static_cast<unsigned int>(res.lastSvcImm),
         static_cast<unsigned int>(res.lastSvcResult),
-        ([&cpu]() { g_vkContext.syncFromGpuState(g_gpuState); return EmulatorDiagnostics::buildSummary(&cpu, &g_services, &g_timer, &g_gpuState) + " | " + g_vkContext.summary(); })().c_str()
-    );
-
+        ([&cpu]() { g_vkContext.syncFromGpuState(g_gpuState); return EmulatorDiagnostics::buildSummary(&cpu, &g_services, &g_timer, &g_gpuState); })().c_str(),
+        g_presenter.status().c_str());
     return env->NewStringUTF(buf);
 }
 
-
 extern "C" JNIEXPORT void JNICALL
-Java_com_voltnx_MainActivity_nativeSetSurface(JNIEnv* env, jobject, jobject surface) {
-    if (!surface) {
-        g_vkContext.detachAndroidSurface();
-        return;
-    }
-    void* androidLib = dlopen("libandroid.so", RTLD_NOW | RTLD_LOCAL);
-    if (!androidLib) {
-        return;
-    }
-    using PFN_fromSurface = void* (*)(JNIEnv*, jobject);
-    auto fromSurface = reinterpret_cast<PFN_fromSurface>(dlsym(androidLib, "ANativeWindow_fromSurface"));
-    if (fromSurface) {
-        void* win = fromSurface(env, surface);
-        g_vkContext.attachAndroidSurface(win);
-    }
-    dlclose(androidLib);
+Java_com_voltnx_MainActivity_nativeSetSurface(JNIEnv* env, jobject, jobject surface, jint width, jint height) {
+    if (!surface) { g_presenter.detach(); g_vkContext.detachAndroidSurface(); return; }
+    ANativeWindow* window = ANativeWindow_fromSurface(env, surface);
+    if (!window) return;
+    g_vkContext.attachAndroidSurface(window);
+    g_presenter.attach(window, static_cast<uint32_t>(width), static_cast<uint32_t>(height));
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_voltnx_MainActivity_nativeRenderFrame(JNIEnv*, jobject) {
+    return g_presenter.renderFrame() ? JNI_TRUE : JNI_FALSE;
 }
 
 extern "C" {
-
 JNIEXPORT void JNICALL
-Java_com_voltnx_emulator_MainActivity_nativeSetTouchButton(
-    JNIEnv* /*env*/, jobject /*thiz*/, jint buttonMask, jboolean pressed) {
+Java_com_voltnx_emulator_MainActivity_nativeSetTouchButton(JNIEnv*, jobject, jint buttonMask, jboolean pressed) {
     voltTouchSetButton(static_cast<uint32_t>(buttonMask), pressed == JNI_TRUE);
 }
-
 JNIEXPORT void JNICALL
-Java_com_voltnx_emulator_MainActivity_nativeSetLeftStick(
-    JNIEnv* /*env*/, jobject /*thiz*/, jfloat x, jfloat y) {
+Java_com_voltnx_emulator_MainActivity_nativeSetLeftStick(JNIEnv*, jobject, jfloat x, jfloat y) {
     voltTouchSetLeftStick(static_cast<float>(x), static_cast<float>(y));
 }
-
-} // extern "C"
+}

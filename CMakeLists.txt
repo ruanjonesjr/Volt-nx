@@ -27,6 +27,7 @@ set(VOLT_CORE_SOURCES
     native/loader/rom_loader.cpp
     native/loader/vfs_archive.cpp
     native/vulkan/vk_context.cpp
+    native/vulkan/android_presenter.cpp
 )
 
 set(VOLT_CORE_INCLUDES
@@ -35,6 +36,7 @@ set(VOLT_CORE_INCLUDES
     native/hle
     native/gpu
     native/loader
+    native/vulkan
 )
 
 include_directories(${CMAKE_CURRENT_SOURCE_DIR}/native/vulkan)
@@ -44,7 +46,7 @@ add_library(volt_nx SHARED
     native/hle/volt_touch_input.cpp
 )
 target_include_directories(volt_nx PRIVATE ${VOLT_CORE_INCLUDES})
-target_link_libraries(volt_nx PRIVATE log dl)
+target_link_libraries(volt_nx PRIVATE log dl android vulkan)
 
 if(NOT ANDROID)
     add_executable(volt_nx_test
