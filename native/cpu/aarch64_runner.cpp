@@ -167,7 +167,7 @@ void updateLogicFlags32(NzcvFlags& flags, uint32_t result) {
 Aarch64RunResult Aarch64Runner::stepOnce(CpuContext& cpu, Memory& mem) {
     Aarch64RunResult res{};
     std::vector<uint8_t> raw(4U, 0U);
-    if (mem.readBytes(cpu.pc(), raw.data(), 4U) < 4U) {
+    if (mem.readBytes(cpu.getPc(), raw.data(), 4U) < 4U) {
         res.stopReason = Aarch64StopReason::MemoryFault;
         return res;
     }
@@ -199,11 +199,11 @@ Aarch64RunResult Aarch64Runner::stepOnce(CpuContext& cpu, Memory& mem) {
 
         uint64_t result = 0ULL;
         if (isPage) {
-            uint64_t basePage = cpu.pc() & ~0xFFFULL;
+            uint64_t basePage = cpu.getPc() & ~0xFFFULL;
             int64_t pageOffset = signedImm << 12;
             result = static_cast<uint64_t>(static_cast<int64_t>(basePage) + pageOffset);
         } else {
-            result = static_cast<uint64_t>(static_cast<int64_t>(cpu.pc()) + signedImm);
+            result = static_cast<uint64_t>(static_cast<int64_t>(cpu.getPc()) + signedImm);
         }
 
         cpu.setX(rd, result);
@@ -222,7 +222,7 @@ Aarch64RunResult Aarch64Runner::stepOnce(CpuContext& cpu, Memory& mem) {
         uint64_t target = cpu.getX(rn);
 
         if (opc == 0x1U) { // BLR
-            cpu.setX(30, cpu.pc() + 4ULL);
+            cpu.setX(30, cpu.getPc() + 4ULL);
         }
 
         cpu.recordInstruction();
@@ -238,7 +238,7 @@ Aarch64RunResult Aarch64Runner::stepOnce(CpuContext& cpu, Memory& mem) {
         int64_t offset = signExtend64(imm19 << 2, 21);
         cpu.recordInstruction();
         if (evaluateCondition(cond, cpu.nzcv())) {
-            cpu.setPc(static_cast<uint64_t>(static_cast<int64_t>(cpu.pc()) + offset));
+            cpu.setPc(static_cast<uint64_t>(static_cast<int64_t>(cpu.getPc()) + offset));
         } else {
             cpu.advancePc(4ULL);
         }
@@ -263,10 +263,10 @@ Aarch64RunResult Aarch64Runner::stepOnce(CpuContext& cpu, Memory& mem) {
         uint64_t imm26 = static_cast<uint64_t>(insn & 0x03FFFFFFU);
         int64_t offset = signExtend64(imm26 << 2, 28);
         if (isLink) {
-            cpu.setX(30, cpu.pc() + 4ULL);
+            cpu.setX(30, cpu.getPc() + 4ULL);
         }
         cpu.recordInstruction();
-        cpu.setPc(static_cast<uint64_t>(static_cast<int64_t>(cpu.pc()) + offset));
+        cpu.setPc(static_cast<uint64_t>(static_cast<int64_t>(cpu.getPc()) + offset));
         res.stepsExecuted = 1ULL;
         return res;
     }
@@ -364,7 +364,7 @@ Aarch64RunResult Aarch64Runner::stepOnce(CpuContext& cpu, Memory& mem) {
         size_t rd = static_cast<size_t>(insn & 0x1FU);
 
         if (is64) {
-            uint64_t lhs = (rn == 31U) ? cpu.sp() : cpu.getX(rn);
+            uint64_t lhs = (rn == 31U) ? cpu.getSp() : cpu.getX(rn);
             uint64_t out = isSub ? (lhs - imm) : (lhs + imm);
 
             if (setFlags) {
@@ -383,7 +383,7 @@ Aarch64RunResult Aarch64Runner::stepOnce(CpuContext& cpu, Memory& mem) {
                 }
             }
         } else {
-            uint32_t lhs = (rn == 31U) ? static_cast<uint32_t>(cpu.sp() & 0xFFFFFFFFULL)
+            uint32_t lhs = (rn == 31U) ? static_cast<uint32_t>(cpu.getSp() & 0xFFFFFFFFULL)
                                        : static_cast<uint32_t>(cpu.getX(rn) & 0xFFFFFFFFULL);
             uint32_t imm32 = static_cast<uint32_t>(imm & 0xFFFFFFFFULL);
             uint32_t out = isSub ? (lhs - imm32) : (lhs + imm32);
@@ -398,7 +398,7 @@ Aarch64RunResult Aarch64Runner::stepOnce(CpuContext& cpu, Memory& mem) {
 
             if (!(setFlags && rd == 31U)) {
                 if (rd == 31U) {
-                    cpu.setSp((cpu.sp() & ~0xFFFFFFFFULL) | static_cast<uint64_t>(out));
+                    cpu.setSp((cpu.getSp() & ~0xFFFFFFFFULL) | static_cast<uint64_t>(out));
                 } else {
                     cpu.setX(rd, static_cast<uint64_t>(out));
                 }
@@ -513,7 +513,7 @@ Aarch64RunResult Aarch64Runner::stepOnce(CpuContext& cpu, Memory& mem) {
         uint64_t offset = static_cast<uint64_t>((insn >> 10) & 0xFFFU);
         size_t rn = static_cast<size_t>((insn >> 5) & 0x1FU);
         size_t rt = static_cast<size_t>(insn & 0x1FU);
-        uint64_t base = (rn == 31U) ? cpu.sp() : cpu.getX(rn);
+        uint64_t base = (rn == 31U) ? cpu.getSp() : cpu.getX(rn);
         uint64_t addr = base + offset;
 
         if (isLoad) {
@@ -543,7 +543,7 @@ Aarch64RunResult Aarch64Runner::stepOnce(CpuContext& cpu, Memory& mem) {
         uint64_t offset = static_cast<uint64_t>((insn >> 10) & 0xFFFU) * 4ULL;
         size_t rn = static_cast<size_t>((insn >> 5) & 0x1FU);
         size_t rt = static_cast<size_t>(insn & 0x1FU);
-        uint64_t base = (rn == 31U) ? cpu.sp() : cpu.getX(rn);
+        uint64_t base = (rn == 31U) ? cpu.getSp() : cpu.getX(rn);
         uint64_t addr = base + offset;
 
         if (isLoad) {
@@ -575,7 +575,7 @@ Aarch64RunResult Aarch64Runner::stepOnce(CpuContext& cpu, Memory& mem) {
         uint64_t offset = imm12 * 8ULL;
         size_t rn = static_cast<size_t>((insn >> 5) & 0x1FU);
         size_t rt = static_cast<size_t>(insn & 0x1FU);
-        uint64_t base = (rn == 31U) ? cpu.sp() : cpu.getX(rn);
+        uint64_t base = (rn == 31U) ? cpu.getSp() : cpu.getX(rn);
         uint64_t addr = base + offset;
 
         if (isLoad) {
