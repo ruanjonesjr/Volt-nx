@@ -944,6 +944,30 @@ int main() {
         assert(cpu.getX(6) == 0xC000000000000000ULL);
     }
 
+
+    // 31. Sign-extending AArch64 LDRSB/LDRSH/LDRSW variants.
+    {
+        const uint64_t dataAddr = 0x100F5000ULL;
+        const uint8_t dataBytes[8] = {0x80, 0x7F, 0x00, 0x80, 0x00, 0x00, 0x00, 0x80};
+        assert(mem.writeBytes(dataAddr, dataBytes, sizeof(dataBytes)) == sizeof(dataBytes));
+        const uint64_t loadPc = 0x100F2000ULL;
+        std::vector<uint8_t> program;
+        pushWordLe(program, 0x39800003U); // LDRSB X3, [X0]
+        pushWordLe(program, 0x79800024U); // LDRSH X4, [X1]
+        pushWordLe(program, 0xB9800045U); // LDRSW X5, [X2]
+        pushWordLe(program, 0xD4000301U); // SVC exit
+        assert(mem.writeBytes(loadPc, program));
+        cpu.reset(loadPc, 0x100FF000ULL);
+        cpu.setX(0, dataAddr);
+        cpu.setX(1, dataAddr + 2U);
+        cpu.setX(2, dataAddr + 4U);
+        EmulatorLoopResult signedLoadRes = emuLoop.run(cpu, mem, 16ULL, 1ULL);
+        assert(signedLoadRes.stopReason == EmulatorStopReason::ExitedByGuest);
+        assert(cpu.getX(3) == 0xFFFFFFFFFFFFFF80ULL);
+        assert(cpu.getX(4) == 0xFFFFFFFFFFFF8000ULL);
+        assert(cpu.getX(5) == 0xFFFFFFFF80000000ULL);
+    }
+
     std::cout << "volt_nx_test OK | " << timer.summary() << "\n";
     return 0;
 }
