@@ -705,7 +705,7 @@ int main() {
     {
         const uint64_t halfAddr = 0x1000F400ULL;
         std::vector<uint8_t> halfProg;
-        pushWordLe(halfProg, 0xD29E8000U); // MOVZ X0, #0xF400
+        pushWordLe(halfProg, 0xD2900000U); // MOVZ X0, #0x8000
         pushWordLe(halfProg, 0xF2A20000U); // MOVK X0, #0x1000, LSL #16
         pushWordLe(halfProg, 0xD299B1A1U); // MOVZ X1, #0xCD8D
         pushWordLe(halfProg, 0x79000401U); // STRH W1, [X0, #2]
@@ -717,7 +717,7 @@ int main() {
         assert(halfRes.stopReason == EmulatorStopReason::ExitedByGuest);
         assert(cpu.getX(2) == 0xCD8DULL);
         uint8_t halfBytes[2]{};
-        assert(mem.readBytes(0x1000F402ULL, halfBytes, sizeof(halfBytes)) == sizeof(halfBytes));
+        assert(mem.readBytes(0x10008002ULL, halfBytes, sizeof(halfBytes)) == sizeof(halfBytes));
         assert(halfBytes[0] == 0x8D && halfBytes[1] == 0xCD);
     }
 
