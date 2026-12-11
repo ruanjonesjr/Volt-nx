@@ -56,6 +56,23 @@ int main() {
     assert(legacyCpu.x[0] == 0x1234ULL);
     assert(legacyCpu.x[1] == 0x34120000ULL);
 
+    // Queue rejects malformed submissions and enforces a fixed upper bound.
+    {
+        GpuCmdQueue bounded;
+        assert(!bounded.submit(0U, 4U));
+        assert(!bounded.submit(0x1000U, 0U));
+        assert(!bounded.submit(0x1000U, 3U));
+        assert(!bounded.submit(0x1000U, GpuCmdQueue::kMaxPushbufferBytes + 4U));
+        for (size_t i = 0; i < GpuCmdQueue::kMaxPending; ++i)
+            assert(bounded.submit(0x1000U + i * 4U, 4U));
+        assert(bounded.pendingCount() == GpuCmdQueue::kMaxPending);
+        assert(!bounded.submit(0x2000U, 4U));
+        GpuSubmission first{};
+        assert(bounded.pop(first));
+        assert(first.fenceId == 1U && first.addr == 0x1000U);
+        assert(bounded.submit(0x3000U, 4U));
+    }
+
     SystemTimer timer;
     timer.advanceFrames(60, 60);
     assert(timer.elapsedMs() == 1000ULL);
