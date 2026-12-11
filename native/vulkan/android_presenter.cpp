@@ -357,7 +357,21 @@ bool AndroidVulkanPresenter::renderFrame(uint32_t clearColorRgba) {
     submit.commandBufferCount = 1; submit.pCommandBuffers = &commandBuffers_[imageIndex];
     submit.signalSemaphoreCount = 1; submit.pSignalSemaphores = &renderFinished_;
     result = vkQueueSubmit(queue_, 1, &submit, frameFence_);
-    if (result != VK_SUCCESS) { setError("vkQueueSubmit", result); return false; }
+    if (result != VK_SUCCESS) {
+        setError("vkQueueSubmit", result);
+        // A failed submit will not signal the reset fence. Replace it with a
+        // signaled fence so the next frame cannot wait forever on dead work.
+        vkDestroyFence(device_, frameFence_, nullptr);
+        frameFence_ = VK_NULL_HANDLE;
+        VkFenceCreateInfo recoveryFence{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
+        recoveryFence.flags = VK_FENCE_CREATE_SIGNALED_BIT;
+        const VkResult recovery = vkCreateFence(device_, &recoveryFence, nullptr, &frameFence_);
+        if (recovery != VK_SUCCESS) {
+            setError("vkCreateFence(recovery)", recovery);
+            return false;
+        }
+        return false;
+    }
     VkPresentInfoKHR present{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
     present.waitSemaphoreCount = 1; present.pWaitSemaphores = &renderFinished_;
     present.swapchainCount = 1; present.pSwapchains = &swapchain_;
