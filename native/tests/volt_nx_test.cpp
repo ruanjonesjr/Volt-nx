@@ -1040,11 +1040,11 @@ int main() {
         pushWordLe(program, 0xD4000301U); // SVC exit
         assert(mem.writeBytes(logicalImmPc, program));
         cpu.reset(logicalImmPc, 0x100FF000ULL);
-        cpu.setX(1, 0x123456789ABCDEF0ULL);
+        cpu.setX(1, 0x123456789ABCDEF8ULL);
         EmulatorLoopResult logicalImmRes = emuLoop.run(cpu, mem, 16ULL, 1ULL);
         assert(logicalImmRes.stopReason == EmulatorStopReason::ExitedByGuest);
-        assert(cpu.getX(2) == 0xF0ULL);
-        assert(cpu.getX(4) == 0ULL);
+        assert(cpu.getX(2) == 0xF8ULL);
+        assert(cpu.getX(4) == 0x8ULL);
     }
 
     std::cout << "volt_nx_test OK | " << timer.summary() << "\n";
