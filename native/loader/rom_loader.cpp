@@ -2,6 +2,7 @@
 #include "logger.h"
 #include "memory.h"
 #include "partition_fs.h"
+#include "nso_loader.h"
 #include <algorithm>
 #include <cstring>
 #include <fstream>
@@ -286,13 +287,29 @@ bool loadMainExecutable(
     // Never treat the first NCA/container entry as machine code.
     if (chosen == rom.pfs0Entries.size()) return false;
 
-    size_t bytes = 0;
-    if (!loadPfs0EntryToMemory(path, rom, chosen, mem, dstAddr, &bytes)) {
+    const Pfs0Entry& selected = rom.pfs0Entries[chosen];
+    if (selected.size > static_cast<uint64_t>(std::numeric_limits<size_t>::max()) ||
+        selected.offset > rom.sizeBytes || selected.size > rom.sizeBytes - selected.offset)
         return false;
+    std::ifstream input(path, std::ios::binary);
+    if (!input.is_open()) return false;
+    input.seekg(static_cast<std::streamoff>(selected.offset), std::ios::beg);
+    std::vector<uint8_t> bytes(static_cast<size_t>(selected.size));
+    if (bytes.empty() || !input.read(reinterpret_cast<char*>(bytes.data()),
+                                     static_cast<std::streamsize>(bytes.size())))
+        return false;
+
+    NsoHeaderInfo nsoInfo;
+    if (NsoLoader::parseHeader(bytes, nsoInfo)) {
+        if (!NsoLoader::mapIntoMemory(bytes, dstAddr, mem, &nsoInfo)) return false;
+        if (outEntryName) *outEntryName = selected.name;
+        if (outLoadedBytes) *outLoadedBytes = static_cast<size_t>(nsoInfo.textSize) +
+            static_cast<size_t>(nsoInfo.roSize) + static_cast<size_t>(nsoInfo.dataSize);
+        return true;
     }
-    if (outEntryName) *outEntryName = rom.pfs0Entries[chosen].name;
-    if (outLoadedBytes) *outLoadedBytes = bytes;
-    return true;
+
+    // NRO/other formats are not AArch64 entry images in this loader yet.
+    return false;
 }
 
 bool loadMainExecutable(

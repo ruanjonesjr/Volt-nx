@@ -3,6 +3,7 @@
 #include "memory.h"
 #include <cstdint>
 #include <vector>
+#include <limits>
 
 namespace {
 uint32_t u32Le(const std::vector<uint8_t>& b, size_t off) {
@@ -42,14 +43,29 @@ bool NsoLoader::mapIntoMemory(const std::vector<uint8_t>& bytes, uint64_t baseAd
     uint32_t roCompSize   = (bytes.size() >= 0x68) ? u32Le(bytes, 0x64) : hdr.roSize;
     uint32_t dataCompSize = (bytes.size() >= 0x6C) ? u32Le(bytes, 0x68) : hdr.dataSize;
 
+    struct Segment { uint32_t fileOff, memOff, rawSize, compSize; bool compressed; const char* label; bool executable; };
+    const Segment segments[] = {
+        {hdr.textOffset, hdr.textMemOffset, hdr.textSize, textCompSize, (hdr.flags & 1U) != 0U, "nso_text", true},
+        {hdr.roOffset, hdr.roMemOffset, hdr.roSize, roCompSize, (hdr.flags & 2U) != 0U, "nso_ro", false},
+        {hdr.dataOffset, hdr.dataMemOffset, hdr.dataSize, dataCompSize, (hdr.flags & 4U) != 0U, "nso_data", false}
+    };
+    // Validate every segment before mutating guest memory.
+    for (const auto& seg : segments) {
+        if (seg.rawSize == 0U) continue;
+        const uint64_t readLen = seg.compressed ? seg.compSize : seg.rawSize;
+        if (readLen == 0U || seg.fileOff > bytes.size() || readLen > bytes.size() - seg.fileOff)
+            return false;
+        if (seg.memOff > UINT64_MAX - baseAddr ||
+            !mem.inBounds(baseAddr + seg.memOff, seg.rawSize))
+            return false;
+    }
+
     auto mapSegment = [&](uint32_t fileOff, uint32_t memOff, uint32_t rawSize, uint32_t compSize, bool isLz4) -> bool {
         if (rawSize == 0U) return true;
         uint32_t readLen = isLz4 ? compSize : rawSize;
-        if (readLen == 0U) return false;
         const size_t fOff = static_cast<size_t>(fileOff);
-          const size_t rLen = static_cast<size_t>(readLen);
-          if (fOff > bytes.size() || rLen > bytes.size() - fOff) return false;
-          if (static_cast<uint64_t>(memOff) > UINT64_MAX - baseAddr) return false;
+        const size_t rLen = static_cast<size_t>(readLen);
+        if (fOff > bytes.size() || rLen > bytes.size() - fOff) return false;
 
         if (!isLz4) {
             return mem.writeBytes(baseAddr + memOff, bytes.data() + fileOff, rawSize) == rawSize;
@@ -76,6 +92,10 @@ bool NsoLoader::mapIntoMemory(const std::vector<uint8_t>& bytes, uint64_t baseAd
     if (!mapSegment(hdr.roOffset, hdr.roMemOffset, hdr.roSize, roCompSize, roLz4)) return false;
     if (!mapSegment(hdr.dataOffset, hdr.dataMemOffset, hdr.dataSize, dataCompSize, dataLz4)) return false;
 
+    for (const auto& seg : segments) {
+        if (seg.rawSize != 0U)
+            mem.mapRegion(baseAddr + seg.memOff, seg.rawSize, seg.label, seg.executable);
+    }
     if (outInfo) *outInfo = hdr;
     return true;
 }
