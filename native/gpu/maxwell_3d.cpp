@@ -99,7 +99,7 @@ bool Maxwell3DProcessor::execute(const MaxwellMethod& call, GpuState& output) {
         }
         case 0x0D78U: // DRAW_VERTEX_ARRAY
             if (call.argument == 0U || call.argument > 1'000'000U) return false;
-            output.enqueueDraw(static_cast<int>(call.argument), 1);
+            output.enqueueDraw(static_cast<int>(call.argument), 1, vertexStart_);
             ++drawCalls_;
             return true;
         case 0x19D0U: { // CLEAR_SURFACE

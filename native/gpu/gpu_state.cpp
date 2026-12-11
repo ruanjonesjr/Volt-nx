@@ -7,6 +7,7 @@ GpuState::GpuState(const GpuState& other)
       drawCalls_(other.drawCalls_), clearCalls_(other.clearCalls_),
       lastClearColor_(other.lastClearColor_.load(std::memory_order_relaxed)),
       totalVertices_(other.totalVertices_), totalInstances_(other.totalInstances_),
+      lastDraw_(other.lastDraw_),
       blendState_(other.blendState_), scissor_(other.scissor_), textures_(other.textures_) {}
 
 GpuState& GpuState::operator=(const GpuState& other) {
@@ -25,6 +26,7 @@ GpuState& GpuState::operator=(const GpuState& other) {
                           std::memory_order_relaxed);
     totalVertices_ = other.totalVertices_;
     totalInstances_ = other.totalInstances_;
+    lastDraw_ = other.lastDraw_;
     blendState_ = other.blendState_;
     scissor_ = other.scissor_;
     textures_ = other.textures_;
@@ -36,7 +38,10 @@ void GpuState::enqueueClear(uint32_t color) {
     ++clearCalls_;
 }
 
-void GpuState::enqueueDraw(int vertexCount, int instanceCount) {
+void GpuState::enqueueDraw(int vertexCount, int instanceCount, uint32_t firstVertex) {
+    lastDraw_.firstVertex = firstVertex;
+    lastDraw_.vertexCount = vertexCount > 0 ? static_cast<uint32_t>(vertexCount) : 0U;
+    lastDraw_.instanceCount = instanceCount > 0 ? static_cast<uint32_t>(instanceCount) : 0U;
     if (vertexCount > 0) totalVertices_ += static_cast<uint64_t>(vertexCount);
     if (instanceCount > 0) totalInstances_ += static_cast<uint64_t>(instanceCount);
     ++drawCalls_;

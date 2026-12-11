@@ -18,6 +18,7 @@
 #include "system_timer.h"
 #include "vfs_archive.h"
 #include "gpu_state.h"
+#include "maxwell_3d.h"
 #include "gpu_cmd_queue.h"
 #include "hid_input.h"
 #include "service_manager.h"
@@ -71,6 +72,29 @@ int main() {
         assert(bounded.pop(first));
         assert(first.fenceId == 1U && first.addr == 0x1000U);
         assert(bounded.submit(0x3000U, 4U));
+    }
+
+    // Maxwell draw packets preserve the first-vertex offset for the renderer.
+    {
+        const uint64_t pushbuffer = 0x100E0000ULL;
+        std::vector<uint8_t> commands;
+        const auto method = [&](uint16_t address, uint32_t value) {
+            const uint32_t header = (1U << 29U) | (1U << 16U) |
+                                    ((static_cast<uint32_t>(address) >> 2U) & 0x1FFFU);
+            pushWordLe(commands, header);
+            pushWordLe(commands, value);
+        };
+        method(0x0000U, 0xB197U); // Bind Maxwell 3D class.
+        method(0x0D74U, 7U);      // First vertex.
+        method(0x0D78U, 3U);      // Draw three vertices.
+        assert(mem.writeBytes(pushbuffer, commands) == commands.size());
+        Maxwell3DProcessor maxwell;
+        GpuState drawState;
+        assert(maxwell.submit(mem, pushbuffer, commands.size(), drawState));
+        const DrawCallState draw = drawState.lastDraw();
+        assert(draw.firstVertex == 7U);
+        assert(draw.vertexCount == 3U && draw.instanceCount == 1U);
+        assert(drawState.drawCalls() == 1U && drawState.totalVertices() == 3U);
     }
 
     SystemTimer timer;
