@@ -69,17 +69,13 @@ bool evalCond(const Cpu& cpu, uint8_t cond) {
 }
 
 uint8_t readMem8(const Memory& mem, uint64_t addr) {
-    if (!mem.inBounds(addr, 1)) return 0U;
-    return mem.read32(addr & ~3ULL) >> ((addr & 3ULL) * 8U) & 0xFFU;
+    uint8_t value = 0U;
+    if (mem.readBytes(addr, &value, sizeof(value)) != sizeof(value)) return 0U;
+    return value;
 }
 
 void writeMem8(Memory& mem, uint64_t addr, uint8_t val) {
-    if (!mem.inBounds(addr, 1)) return;
-    uint64_t aligned = addr & ~3ULL;
-    uint32_t shift = static_cast<uint32_t>((addr & 3ULL) * 8U);
-    uint32_t cur = mem.read32(aligned);
-    uint32_t mask = ~(0xFFU << shift);
-    mem.write32(aligned, (cur & mask) | (static_cast<uint32_t>(val) << shift));
+    (void)mem.writeBytes(addr, &val, sizeof(val));
 }
 
 uint16_t readMem16(const Memory& mem, uint64_t addr) {

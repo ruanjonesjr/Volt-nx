@@ -1084,5 +1084,28 @@ int main() {
     }
 
     std::cout << "volt_nx_test OK | " << timer.summary() << "\n";
+
+    // 12. Byte loads/stores must work at the final valid byte of guest memory.
+    {
+        Memory edgeMemory(32U);
+        const uint32_t code[] = {
+            0xD28003E1U, // MOVZ X1, #31 (last valid byte)
+            0x52801560U, // MOVZ W0, #0xAB
+            0x39000020U, // STRB W0, [X1]
+            0x39400022U, // LDRB W2, [X1]
+            0xD65F03C0U  // RET
+        };
+        for (size_t i = 0; i < sizeof(code) / sizeof(code[0]); ++i)
+            edgeMemory.write32(i * 4U, code[i]);
+        Cpu edgeCpu;
+        edgeCpu.x[30] = 0xFFFFFFFCULL;
+        Aarch64ExecStats edgeStats = runAarch64Basic(edgeCpu, edgeMemory, 0U, 8U);
+        uint8_t lastByte = 0U;
+        assert(edgeStats.stoppedOnRet);
+        assert(edgeCpu.x[2] == 0xABU);
+        assert(edgeMemory.readBytes(31U, &lastByte, 1U) == 1U);
+        assert(lastByte == 0xABU);
+    }
+
     return 0;
 }
