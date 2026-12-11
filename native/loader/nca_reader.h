@@ -2,6 +2,7 @@
 #include <cstdint>
 #include <iosfwd>
 #include <string>
+#include <vector>
 
 enum class NcaContentType : uint8_t {
     Program = 0,
@@ -11,6 +12,20 @@ enum class NcaContentType : uint8_t {
     Data = 4,
     PublicData = 5,
     Unknown = 255
+};
+
+enum class NcaFsType : uint8_t { RomFs = 0, PartitionFs = 1, Unknown = 255 };
+struct NcaSectionInfo {
+    uint8_t index = 0;
+    bool present = false;
+    uint64_t offset = 0;
+    uint64_t size = 0;
+    uint8_t fsTypeRaw = 255;
+    uint8_t encryptionTypeRaw = 255;
+    NcaFsType fsType = NcaFsType::Unknown;
+    std::string fsTypeName;
+    std::string status;
+    std::vector<NcaSectionInfo> sections;
 };
 
 struct NcaInfo {
@@ -35,3 +50,4 @@ struct NcaInfo {
 // It does not decrypt content or bypass Nintendo's access controls.
 bool readNcaHeader(std::istream& stream, uint64_t offset, uint64_t fileSize, NcaInfo& out);
 std::string ncaContentTypeName(NcaContentType type);
+std::string ncaFsTypeName(NcaFsType type);

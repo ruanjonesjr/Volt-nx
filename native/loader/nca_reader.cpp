@@ -18,6 +18,14 @@ std::string hexBytes(const uint8_t* p,size_t n) {
 }
 }
 
+std::string ncaFsTypeName(NcaFsType type) {
+    switch(type) {
+        case NcaFsType::RomFs: return "RomFS";
+        case NcaFsType::PartitionFs: return "PartitionFS";
+        default: return "Unknown";
+    }
+}
+
 std::string ncaContentTypeName(NcaContentType type) {
     switch(type) {
         case NcaContentType::Program: return "Program";
@@ -70,6 +78,43 @@ bool readNcaHeader(std::istream& stream,uint64_t offset,uint64_t fileSize,NcaInf
         out.recognized=false;
         return false;
     }
-    out.status="Cabeçalho NCA reconhecido; conteúdo ainda não descriptografado";
+    constexpr uint64_t kMediaUnit = 0x200;
+    for (uint8_t i=0; i<4; ++i) {
+        const uint8_t* entry = h.data() + 0x240 + static_cast<size_t>(i)*0x10;
+        const uint32_t startUnit = static_cast<uint32_t>(entry[0]) |
+            (static_cast<uint32_t>(entry[1])<<8) |
+            (static_cast<uint32_t>(entry[2])<<16) |
+            (static_cast<uint32_t>(entry[3])<<24);
+        const uint32_t endUnit = static_cast<uint32_t>(entry[4]) |
+            (static_cast<uint32_t>(entry[5])<<8) |
+            (static_cast<uint32_t>(entry[6])<<16) |
+            (static_cast<uint32_t>(entry[7])<<24);
+        if (startUnit==0 && endUnit==0) continue;
+        NcaSectionInfo section;
+        section.index=i;
+        if (endUnit<=startUnit) {
+            section.status="Intervalo de seção inválido";
+            out.sections.push_back(section);
+            continue;
+        }
+        const uint64_t startBytes=static_cast<uint64_t>(startUnit)*kMediaUnit;
+        const uint64_t endBytes=static_cast<uint64_t>(endUnit)*kMediaUnit;
+        if (endBytes>out.declaredSize || endBytes<startBytes) {
+            section.status="Seção ultrapassa o tamanho declarado do NCA";
+            out.sections.push_back(section);
+            continue;
+        }
+        section.present=true;
+        section.offset=startBytes;
+        section.size=endBytes-startBytes;
+        const uint8_t* fsHeader=h.data()+0x400+static_cast<size_t>(i)*0x200;
+        section.fsTypeRaw=fsHeader[0x2];
+        section.encryptionTypeRaw=fsHeader[0x3];
+        section.fsType=section.fsTypeRaw<=1 ? static_cast<NcaFsType>(section.fsTypeRaw) : NcaFsType::Unknown;
+        section.fsTypeName=ncaFsTypeName(section.fsType);
+        section.status="Intervalo validado; payload não montado";
+        out.sections.push_back(section);
+    }
+    out.status="Cabeçalho NCA reconhecido; seções identificadas, payload ainda não montado";
     return true;
 }
