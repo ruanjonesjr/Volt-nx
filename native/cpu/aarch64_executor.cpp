@@ -97,48 +97,45 @@ bool evalCond(const Cpu& cpu, uint8_t cond) {
     }
 }
 
-uint8_t readMem8(const Memory& mem, uint64_t addr) {
-    uint8_t value = 0U;
-    if (mem.readBytes(addr, &value, sizeof(value)) != sizeof(value)) return 0U;
-    return value;
+bool readMemory(const Memory& mem, uint64_t addr, void* dst, size_t size) {
+    return mem.isMapped(addr, size) && mem.readBytes(addr, static_cast<uint8_t*>(dst), size) == size;
 }
 
-void writeMem8(Memory& mem, uint64_t addr, uint8_t val) {
-    (void)mem.writeBytes(addr, &val, sizeof(val));
+bool writeMemory(Memory& mem, uint64_t addr, const void* src, size_t size) {
+    return mem.isMapped(addr, size) &&
+           mem.writeBytes(addr, static_cast<const uint8_t*>(src), size) == size;
 }
 
-uint16_t readMem16(const Memory& mem, uint64_t addr) {
-    uint16_t lo = readMem8(mem, addr);
-    uint16_t hi = readMem8(mem, addr + 1ULL);
-    return static_cast<uint16_t>(lo | (hi << 8));
+bool readMem8(const Memory& mem, uint64_t addr, uint8_t& value) {
+    return readMemory(mem, addr, &value, sizeof(value));
 }
 
-void writeMem16(Memory& mem, uint64_t addr, uint16_t val) {
-    writeMem8(mem, addr, static_cast<uint8_t>(val & 0xFFU));
-    writeMem8(mem, addr + 1ULL, static_cast<uint8_t>((val >> 8) & 0xFFU));
+bool writeMem8(Memory& mem, uint64_t addr, uint8_t value) {
+    return writeMemory(mem, addr, &value, sizeof(value));
 }
 
-uint32_t readMem32(const Memory& mem, uint64_t addr) {
-    if (!mem.inBounds(addr, 4)) return 0U;
-    return mem.read32(addr);
+bool readMem16(const Memory& mem, uint64_t addr, uint16_t& value) {
+    return readMemory(mem, addr, &value, sizeof(value));
 }
 
-void writeMem32(Memory& mem, uint64_t addr, uint32_t val) {
-    if (!mem.inBounds(addr, 4)) return;
-    mem.write32(addr, val);
+bool writeMem16(Memory& mem, uint64_t addr, uint16_t value) {
+    return writeMemory(mem, addr, &value, sizeof(value));
 }
 
-uint64_t readMem64(const Memory& mem, uint64_t addr) {
-    if (!mem.inBounds(addr, 8)) return 0;
-    uint64_t lo = mem.read32(addr);
-    uint64_t hi = mem.read32(addr + 4);
-    return lo | (hi << 32);
+bool readMem32(const Memory& mem, uint64_t addr, uint32_t& value) {
+    return readMemory(mem, addr, &value, sizeof(value));
 }
 
-void writeMem64(Memory& mem, uint64_t addr, uint64_t val) {
-    if (!mem.inBounds(addr, 8)) return;
-    mem.write32(addr, static_cast<uint32_t>(val & 0xFFFFFFFFULL));
-    mem.write32(addr + 4, static_cast<uint32_t>((val >> 32) & 0xFFFFFFFFULL));
+bool writeMem32(Memory& mem, uint64_t addr, uint32_t value) {
+    return writeMemory(mem, addr, &value, sizeof(value));
+}
+
+bool readMem64(const Memory& mem, uint64_t addr, uint64_t& value) {
+    return readMemory(mem, addr, &value, sizeof(value));
+}
+
+bool writeMem64(Memory& mem, uint64_t addr, uint64_t value) {
+    return writeMemory(mem, addr, &value, sizeof(value));
 }
 } // namespace
 
@@ -152,6 +149,11 @@ Aarch64ExecStats runAarch64Basic(Cpu& cpu, Memory& mem, uint64_t entryPc, size_t
             break;
         }
 
+        auto memoryFault = [&](uint64_t address) {
+            stats.memoryFault = true;
+            stats.faultAddress = address;
+            return stats;
+        };
         uint32_t raw = mem.read32(cpu.pc);
         DecodedAarch64 inst = decodeAarch64(raw, cpu.pc);
         uint64_t nextPc = cpu.pc + 4;
@@ -471,97 +473,128 @@ Aarch64ExecStats runAarch64Basic(Cpu& cpu, Memory& mem, uint64_t entryPc, size_t
                 break;
 
             case Aarch64InstKind::LoadSignedByte8: {
-                uint64_t addr = readRegOrSp(cpu, inst.rn) + inst.imm;
-                int8_t s8 = static_cast<int8_t>(readMem8(mem, addr));
-                writeGprZero(cpu, inst.rd, static_cast<uint64_t>(static_cast<int64_t>(s8)));
+                const uint64_t base = readRegOrSp(cpu, inst.rn);
+                if (base > UINT64_MAX - inst.imm) return memoryFault(base);
+                const uint64_t addr = base + inst.imm;
+                uint8_t rawValue = 0;
+                if (!readMem8(mem, addr, rawValue)) return memoryFault(addr);
+                const int8_t value = static_cast<int8_t>(rawValue);
+                writeGprZero(cpu, inst.rd, static_cast<uint64_t>(static_cast<int64_t>(value)));
                 cpu.pc = nextPc;
                 break;
             }
 
             case Aarch64InstKind::LoadSignedHalf16: {
-                uint64_t addr = readRegOrSp(cpu, inst.rn) + inst.imm;
-                int16_t s16 = static_cast<int16_t>(readMem16(mem, addr));
-                writeGprZero(cpu, inst.rd, static_cast<uint64_t>(static_cast<int64_t>(s16)));
+                const uint64_t base = readRegOrSp(cpu, inst.rn);
+                if (base > UINT64_MAX - inst.imm) return memoryFault(base);
+                const uint64_t addr = base + inst.imm;
+                uint16_t rawValue = 0;
+                if (!readMem16(mem, addr, rawValue)) return memoryFault(addr);
+                const int16_t value = static_cast<int16_t>(rawValue);
+                writeGprZero(cpu, inst.rd, static_cast<uint64_t>(static_cast<int64_t>(value)));
                 cpu.pc = nextPc;
                 break;
             }
 
             case Aarch64InstKind::LoadStoreByte8: {
-                uint64_t addr = readRegOrSp(cpu, inst.rn) + inst.imm;
+                const uint64_t base = readRegOrSp(cpu, inst.rn);
+                if (base > UINT64_MAX - inst.imm) return memoryFault(base);
+                const uint64_t addr = base + inst.imm;
                 if (inst.isLoad) {
-                    writeGprZero(cpu, inst.rd, static_cast<uint64_t>(readMem8(mem, addr)));
+                    uint8_t value = 0;
+                    if (!readMem8(mem, addr, value)) return memoryFault(addr);
+                    writeGprZero(cpu, inst.rd, value);
                 } else {
-                    uint8_t v = static_cast<uint8_t>(readGprZero(cpu, inst.rd) & 0xFFU);
-                    writeMem8(mem, addr, v);
+                    const uint8_t value = static_cast<uint8_t>(readGprZero(cpu, inst.rd));
+                    if (!writeMem8(mem, addr, value)) return memoryFault(addr);
                 }
                 cpu.pc = nextPc;
                 break;
             }
 
             case Aarch64InstKind::LoadStoreHalf16: {
-                uint64_t addr = readRegOrSp(cpu, inst.rn) + inst.imm;
+                const uint64_t base = readRegOrSp(cpu, inst.rn);
+                if (base > UINT64_MAX - inst.imm) return memoryFault(base);
+                const uint64_t addr = base + inst.imm;
                 if (inst.isLoad) {
-                    writeGprZero(cpu, inst.rd, static_cast<uint64_t>(readMem16(mem, addr)));
+                    uint16_t value = 0;
+                    if (!readMem16(mem, addr, value)) return memoryFault(addr);
+                    writeGprZero(cpu, inst.rd, value);
                 } else {
-                    uint16_t v = static_cast<uint16_t>(readGprZero(cpu, inst.rd) & 0xFFFFU);
-                    writeMem16(mem, addr, v);
+                    const uint16_t value = static_cast<uint16_t>(readGprZero(cpu, inst.rd));
+                    if (!writeMem16(mem, addr, value)) return memoryFault(addr);
                 }
                 cpu.pc = nextPc;
                 break;
             }
 
             case Aarch64InstKind::LoadSignedWord32: {
-                uint64_t base = readRegOrSp(cpu, inst.rn);
-                uint64_t addr = base + inst.imm;
-                int32_t s32 = static_cast<int32_t>(readMem32(mem, addr));
-                writeGprZero(cpu, inst.rd, static_cast<uint64_t>(static_cast<int64_t>(s32)));
+                const uint64_t base = readRegOrSp(cpu, inst.rn);
+                if (base > UINT64_MAX - inst.imm) return memoryFault(base);
+                const uint64_t addr = base + inst.imm;
+                uint32_t rawValue = 0;
+                if (!readMem32(mem, addr, rawValue)) return memoryFault(addr);
+                const int32_t value = static_cast<int32_t>(rawValue);
+                writeGprZero(cpu, inst.rd, static_cast<uint64_t>(static_cast<int64_t>(value)));
                 cpu.pc = nextPc;
                 break;
             }
 
             case Aarch64InstKind::LoadStoreImm32: {
-                uint64_t base = readRegOrSp(cpu, inst.rn);
-                uint64_t addr = base + inst.imm;
+                const uint64_t base = readRegOrSp(cpu, inst.rn);
+                if (base > UINT64_MAX - inst.imm) return memoryFault(base);
+                const uint64_t addr = base + inst.imm;
                 if (inst.isLoad) {
-                    uint32_t v = readMem32(mem, addr);
-                    writeGprZero(cpu, inst.rd, static_cast<uint64_t>(v));
+                    uint32_t value = 0;
+                    if (!readMem32(mem, addr, value)) return memoryFault(addr);
+                    writeGprZero(cpu, inst.rd, value);
                 } else {
-                    uint32_t v = static_cast<uint32_t>(readGprZero(cpu, inst.rd) & 0xFFFFFFFFULL);
-                    writeMem32(mem, addr, v);
+                    const uint32_t value = static_cast<uint32_t>(readGprZero(cpu, inst.rd));
+                    if (!writeMem32(mem, addr, value)) return memoryFault(addr);
                 }
                 cpu.pc = nextPc;
                 break;
             }
 
             case Aarch64InstKind::LoadStoreImm64: {
-                uint64_t base = readRegOrSp(cpu, inst.rn);
-                uint64_t addr = base + inst.imm;
-                bool isLoad = ((raw >> 22) & 1) != 0;
+                const uint64_t base = readRegOrSp(cpu, inst.rn);
+                if (base > UINT64_MAX - inst.imm) return memoryFault(base);
+                const uint64_t addr = base + inst.imm;
+                const bool isLoad = ((raw >> 22) & 1U) != 0U;
                 if (isLoad) {
-                    writeRegOrSp(cpu, inst.rd, readMem64(mem, addr));
-                } else {
-                    writeMem64(mem, addr, readRegOrSp(cpu, inst.rd));
+                    uint64_t value = 0;
+                    if (!readMem64(mem, addr, value)) return memoryFault(addr);
+                    writeRegOrSp(cpu, inst.rd, value);
+                } else if (!writeMem64(mem, addr, readRegOrSp(cpu, inst.rd))) {
+                    return memoryFault(addr);
                 }
                 cpu.pc = nextPc;
                 break;
             }
 
             case Aarch64InstKind::LoadStorePair64: {
-                uint64_t base = readRegOrSp(cpu, inst.rn);
-                int64_t disp = static_cast<int64_t>(inst.imm);
-                uint64_t addr1 = static_cast<uint64_t>(static_cast<int64_t>(base) + disp);
-                uint64_t addr2 = addr1 + 8ULL;
-                uint8_t idxMode = (raw >> 23) & 0x3U;
+                const uint64_t base = readRegOrSp(cpu, inst.rn);
+                const int64_t disp = static_cast<int64_t>(inst.imm);
+                const uint64_t addr1 = static_cast<uint64_t>(static_cast<int64_t>(base) + disp);
+                if (addr1 > UINT64_MAX - 8ULL) return memoryFault(addr1);
+                const uint64_t addr2 = addr1 + 8ULL;
+                const uint8_t idxMode = static_cast<uint8_t>((raw >> 23) & 0x3U);
+                // Validate the complete pair before changing either register or memory.
                 if (inst.isLoad) {
-                    writeRegOrSp(cpu, inst.rd, readMem64(mem, addr1));
-                    writeRegOrSp(cpu, inst.rt2, readMem64(mem, addr2));
+                    uint64_t first = 0, second = 0;
+                    if (!readMem64(mem, addr1, first)) return memoryFault(addr1);
+                    if (!readMem64(mem, addr2, second)) return memoryFault(addr2);
+                    writeRegOrSp(cpu, inst.rd, first);
+                    writeRegOrSp(cpu, inst.rt2, second);
                 } else {
-                    writeMem64(mem, addr1, readRegOrSp(cpu, inst.rd));
-                    writeMem64(mem, addr2, readRegOrSp(cpu, inst.rt2));
+                    if (!mem.isMapped(addr1, 16U)) return memoryFault(addr1);
+                    const uint64_t first = readRegOrSp(cpu, inst.rd);
+                    const uint64_t second = readRegOrSp(cpu, inst.rt2);
+                    if (!writeMem64(mem, addr1, first) || !writeMem64(mem, addr2, second))
+                        return memoryFault(addr1);
                 }
-                if (idxMode == 0x3U || idxMode == 0x1U) {
+                if (idxMode == 0x3U || idxMode == 0x1U)
                     writeRegOrSp(cpu, inst.rn, static_cast<uint64_t>(static_cast<int64_t>(base) + disp));
-                }
                 cpu.pc = nextPc;
                 break;
             }
