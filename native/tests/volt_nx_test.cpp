@@ -3,6 +3,9 @@
 #include <sstream>
 #include <string>
 #include <utility>
+#include <vector>
+#include "gpu_cmd_parser.h"
+#include "emulator_diagnostics.h"
 #include "partition_fs.h"
 #include "nca_reader.h"
 #include "romfs_reader.h"
@@ -22,6 +25,13 @@
 #include "emulator_loop.h"
 #include "aarch64_runner.h"
 #include "cpu_context.h"
+
+static void pushWordLe(std::vector<uint8_t>& out, uint32_t value) {
+    out.push_back(static_cast<uint8_t>(value));
+    out.push_back(static_cast<uint8_t>(value >> 8U));
+    out.push_back(static_cast<uint8_t>(value >> 16U));
+    out.push_back(static_cast<uint8_t>(value >> 24U));
+}
 
 int main() {
     Memory mem(0x10100000ULL);
@@ -349,6 +359,17 @@ int main() {
     }
 
     // 12. SVC_VFS_READ_FILE (0x06) & SVC_MAP_NSO_FROM_VFS (0x07)
+    std::vector<uint8_t> nso(0x78U, 0U);
+    nso[0]='N'; nso[1]='S'; nso[2]='O'; nso[3]='0';
+    auto setNso32=[&](size_t p,uint32_t v){for(size_t i=0;i<4;++i)nso[p+i]=uint8_t(v>>(i*8U));};
+    setNso32(0x10,0x6CU); setNso32(0x14,0x100U); setNso32(0x18,4U);
+    setNso32(0x20,0x70U); setNso32(0x24,0x200U); setNso32(0x28,4U);
+    setNso32(0x30,0x74U); setNso32(0x34,0x300U); setNso32(0x38,4U);
+    setNso32(0x60,4U); setNso32(0x64,4U); setNso32(0x68,4U);
+    nso[0x6C]=0x1FU; nso[0x6D]=0x20U; nso[0x6E]=0x03U; nso[0x6F]=0xD5U;
+    nso[0x70]=0x55U; nso[0x71]=0x66U; nso[0x72]=0x77U; nso[0x73]=0x88U;
+    nso[0x74]=0x99U; nso[0x75]=0xAAU; nso[0x76]=0xBBU; nso[0x77]=0xCCU;
+
     const char nsoPath[] = "exefs/main.nso";
     const uint64_t nsoPathAddr = 0x10009400ULL;
     const uint64_t nsoDstBase = 0x10006000ULL;
@@ -377,8 +398,9 @@ int main() {
     assert(vfsSvcRes.stopReason == EmulatorStopReason::ExitedByGuest);
     assert(cpu.getX(0) == 0ULL);
     std::vector<uint8_t> mappedCheck;
-    assert(mem.readBytes(nsoDstBase, 4U, mappedCheck));
-    assert(mappedCheck.size() == 4U && mappedCheck[0] == 0x1FU && mappedCheck[3] == 0xD5U);
+    uint8_t mappedCheck[4]{};
+    assert(mem.readBytes(nsoDstBase, mappedCheck, sizeof(mappedCheck)) == sizeof(mappedCheck));
+    assert(mappedCheck[0] == 0x1FU && mappedCheck[3] == 0xD5U);
 
 
     // 13. Logical & shift instructions (AND, ORR, EOR, LSLV, LSRV)
@@ -780,7 +802,7 @@ int main() {
         NroHeaderInfo homebrewInfo;
         assert(NroLoader::mapIntoMemory(homebrew, loadBase, homebrewMemory, &homebrewInfo));
         assert(homebrewInfo.textOffset == 0x50U);
-        Cpu homebrewCpu;
+        CpuContext homebrewCpu;
         homebrewCpu.reset(loadBase + homebrewInfo.textOffset, 0xF000U);
         SvcDispatcher homebrewSvc(services, hid, homebrewMemory, &timer, &queue, &gpu, &vfs);
         EmulatorLoop homebrewLoop(runner, homebrewSvc, &timer);
