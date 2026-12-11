@@ -12,8 +12,8 @@ struct NzcvFlags {
 
 struct CpuContext {
     std::array<uint64_t, 31> x{};
-    uint64_t sp = 0ULL;
-    uint64_t pc = 0ULL;
+    uint64_t sp_reg = 0ULL;
+    uint64_t pc_reg = 0ULL;
     uint64_t pstate = 0ULL;
     bool halted = false;
     NzcvFlags flags{};
@@ -21,8 +21,8 @@ struct CpuContext {
 
     void reset() {
         x.fill(0ULL);
-        sp = 0ULL;
-        pc = 0ULL;
+        sp_reg = 0ULL;
+        pc_reg = 0ULL;
         pstate = 0ULL;
         halted = false;
         flags = NzcvFlags{};
@@ -39,14 +39,14 @@ struct CpuContext {
         }
     }
 
-    void setPc(uint64_t newPc) { pc = newPc; }
-    uint64_t getPc() const { return pc; }
-    uint64_t pc() const { return pc; }
-    void advancePc(uint64_t delta) { pc += delta; }
+    void setPc(uint64_t newPc) { pc_reg = newPc; }
+    uint64_t getPc() const { return pc_reg; }
+    uint64_t pc() const { return pc_reg; }
+    void advancePc(uint64_t delta) { pc_reg += delta; }
 
-    void setSp(uint64_t newSp) { sp = newSp; }
-    uint64_t getSp() const { return sp; }
-    uint64_t sp() const { return sp; }
+    void setSp(uint64_t newSp) { sp_reg = newSp; }
+    uint64_t getSp() const { return sp_reg; }
+    uint64_t sp() const { return sp_reg; }
 
     NzcvFlags& nzcv() { return flags; }
     const NzcvFlags& nzcv() const { return flags; }
