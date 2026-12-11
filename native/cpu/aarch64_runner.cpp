@@ -1054,6 +1054,7 @@ Aarch64RunResult Aarch64Runner::run(CpuContext& cpu, Memory& mem, uint64_t maxSt
         total.stepsExecuted += step.stepsExecuted;
         total.lastInstruction = step.lastInstruction;
         total.lastSvcImm = step.lastSvcImm;
+        total.faultAddress = step.faultAddress;
         total.stopReason = step.stopReason;
 
         if (step.stopReason != Aarch64StopReason::None) {
