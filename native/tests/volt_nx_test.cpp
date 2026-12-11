@@ -968,6 +968,23 @@ int main() {
         assert(cpu.getX(5) == 0xFFFFFFFF80000000ULL);
     }
 
+
+    // 32. W-register MOVZ/MOVK/MOVN zero-extension and lane replacement.
+    {
+        const uint64_t movePc = 0x100F3000ULL;
+        std::vector<uint8_t> program;
+        pushWordLe(program, 0x52824680U); // MOVZ W0, #0x1234
+        pushWordLe(program, 0x72B579A0U); // MOVK W0, #0xABCD, LSL #16
+        pushWordLe(program, 0x12A24681U); // MOVN W1, #0x1234, LSL #16
+        pushWordLe(program, 0xD4000301U); // SVC exit
+        assert(mem.writeBytes(movePc, program));
+        cpu.reset(movePc, 0x100FF000ULL);
+        EmulatorLoopResult moveRes = emuLoop.run(cpu, mem, 16ULL, 1ULL);
+        assert(moveRes.stopReason == EmulatorStopReason::ExitedByGuest);
+        assert(cpu.getX(0) == 0xABCD1234ULL);
+        assert(cpu.getX(1) == 0xEDCBFFFFULL);
+    }
+
     std::cout << "volt_nx_test OK | " << timer.summary() << "\n";
     return 0;
 }
