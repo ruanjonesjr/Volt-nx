@@ -1,4 +1,5 @@
 #include "gpu_state.h"
+#include <cstdio>
 
 GpuState::GpuState(const GpuState& other)
     : viewportWidth_(other.viewportWidth_), viewportHeight_(other.viewportHeight_),
@@ -32,6 +33,7 @@ GpuState& GpuState::operator=(const GpuState& other) {
 }
 
 void GpuState::setViewport(int width, int height) {
+    std::fprintf(stderr, "SET VIEWPORT %d %d\\n", width, height);
     viewportWidth_ = width;
     viewportHeight_ = height;
 }
