@@ -13,13 +13,46 @@
 #define VK_LOGE(...) __android_log_print(ANDROID_LOG_ERROR, "VOLT_VK", __VA_ARGS__)
 
 namespace {
-bool hasInstanceExtension(const char* name) {
+struct VulkanApi {
+    PFN_vkEnumerateInstanceExtensionProperties vkEnumerateInstanceExtensionProperties = nullptr;
+    PFN_vkCreateInstance vkCreateInstance = nullptr;
+    PFN_vkDestroyInstance vkDestroyInstance = nullptr;
+    PFN_vkEnumeratePhysicalDevices vkEnumeratePhysicalDevices = nullptr;
+    PFN_vkGetPhysicalDeviceProperties vkGetPhysicalDeviceProperties = nullptr;
+    PFN_vkGetPhysicalDeviceQueueFamilyProperties vkGetPhysicalDeviceQueueFamilyProperties = nullptr;
+    PFN_vkCreateDevice vkCreateDevice = nullptr;
+    PFN_vkDestroyDevice vkDestroyDevice = nullptr;
+};
+
+template <typename Fn>
+bool loadSym(void* lib, const char* name, Fn& outFn) {
+    outFn = reinterpret_cast<Fn>(dlsym(lib, name));
+    if (!outFn) {
+        VK_LOGE("Falha no dlsym(%s): %s", name, dlerror());
+        return false;
+    }
+    return true;
+}
+
+bool loadVulkanApi(void* lib, VulkanApi& api) {
+    return loadSym(lib, "vkEnumerateInstanceExtensionProperties", api.vkEnumerateInstanceExtensionProperties) &&
+           loadSym(lib, "vkCreateInstance", api.vkCreateInstance) &&
+           loadSym(lib, "vkDestroyInstance", api.vkDestroyInstance) &&
+           loadSym(lib, "vkEnumeratePhysicalDevices", api.vkEnumeratePhysicalDevices) &&
+           loadSym(lib, "vkGetPhysicalDeviceProperties", api.vkGetPhysicalDeviceProperties) &&
+           loadSym(lib, "vkGetPhysicalDeviceQueueFamilyProperties", api.vkGetPhysicalDeviceQueueFamilyProperties) &&
+           loadSym(lib, "vkCreateDevice", api.vkCreateDevice) &&
+           loadSym(lib, "vkDestroyDevice", api.vkDestroyDevice);
+}
+
+bool hasInstanceExtension(const VulkanApi& api, const char* name) {
+    if (!api.vkEnumerateInstanceExtensionProperties) return false;
     uint32_t count = 0;
-    if (vkEnumerateInstanceExtensionProperties(nullptr, &count, nullptr) != VK_SUCCESS || count == 0) {
+    if (api.vkEnumerateInstanceExtensionProperties(nullptr, &count, nullptr) != VK_SUCCESS || count == 0) {
         return false;
     }
     std::vector<VkExtensionProperties> exts(count);
-    if (vkEnumerateInstanceExtensionProperties(nullptr, &count, exts.data()) != VK_SUCCESS) {
+    if (api.vkEnumerateInstanceExtensionProperties(nullptr, &count, exts.data()) != VK_SUCCESS) {
         return false;
     }
     for (const auto& ext : exts) {
@@ -44,12 +77,14 @@ VkContext::VkContext() = default;
 
 VkContext::~VkContext() {
     detachAndroidSurface();
-    if (device_ != nullptr) {
-        vkDestroyDevice(static_cast<VkDevice>(device_), nullptr);
+    if (device_ != nullptr && vkLib_ != nullptr) {
+        auto fnDestroyDevice = reinterpret_cast<PFN_vkDestroyDevice>(dlsym(vkLib_, "vkDestroyDevice"));
+        if (fnDestroyDevice) fnDestroyDevice(static_cast<VkDevice>(device_), nullptr);
         device_ = nullptr;
     }
-    if (instance_ != nullptr) {
-        vkDestroyInstance(static_cast<VkInstance>(instance_), nullptr);
+    if (instance_ != nullptr && vkLib_ != nullptr) {
+        auto fnDestroyInstance = reinterpret_cast<PFN_vkDestroyInstance>(dlsym(vkLib_, "vkDestroyInstance"));
+        if (fnDestroyInstance) fnDestroyInstance(static_cast<VkInstance>(instance_), nullptr);
         instance_ = nullptr;
     }
     if (vkLib_ != nullptr) {
@@ -66,13 +101,20 @@ bool VkContext::initializeMinimalTest() {
         status = "dlopen libvulkan.so failed";
         return false;
     }
-    VK_LOGI("Passo 1 OK: libvulkan.so carregada");
+
+    VulkanApi api{};
+    if (!loadVulkanApi(vkLib, api)) {
+        status = "dlsym Vulkan failed";
+        dlclose(vkLib);
+        return false;
+    }
+    VK_LOGI("Passo 1 OK: libvulkan.so e simbolos carregados");
 
     std::vector<const char*> exts;
-    if (hasInstanceExtension(VK_KHR_SURFACE_EXTENSION_NAME)) {
+    if (hasInstanceExtension(api, VK_KHR_SURFACE_EXTENSION_NAME)) {
         exts.push_back(VK_KHR_SURFACE_EXTENSION_NAME);
     }
-    if (hasInstanceExtension(VK_KHR_ANDROID_SURFACE_EXTENSION_NAME)) {
+    if (hasInstanceExtension(api, VK_KHR_ANDROID_SURFACE_EXTENSION_NAME)) {
         exts.push_back(VK_KHR_ANDROID_SURFACE_EXTENSION_NAME);
     }
     VK_LOGI("Passo 2: extensoes de instancia habilitadas = %zu", exts.size());
@@ -92,7 +134,7 @@ bool VkContext::initializeMinimalTest() {
     instInfo.ppEnabledExtensionNames = exts.empty() ? nullptr : exts.data();
 
     VkInstance instance = VK_NULL_HANDLE;
-    VkResult res = vkCreateInstance(&instInfo, nullptr, &instance);
+    VkResult res = api.vkCreateInstance(&instInfo, nullptr, &instance);
     if (res != VK_SUCCESS || instance == VK_NULL_HANDLE) {
         VK_LOGE("Falha em vkCreateInstance: VkResult=%d", static_cast<int>(res));
         status = "vkCreateInstance failed";
@@ -102,28 +144,28 @@ bool VkContext::initializeMinimalTest() {
     VK_LOGI("Passo 3 OK: VkInstance criada");
 
     uint32_t gpuCount = 0;
-    res = vkEnumeratePhysicalDevices(instance, &gpuCount, nullptr);
+    res = api.vkEnumeratePhysicalDevices(instance, &gpuCount, nullptr);
     if (res != VK_SUCCESS || gpuCount == 0) {
         VK_LOGE("Falha em vkEnumeratePhysicalDevices: VkResult=%d count=%u", static_cast<int>(res), gpuCount);
         status = "vkEnumeratePhysicalDevices failed";
-        vkDestroyInstance(instance, nullptr);
+        api.vkDestroyInstance(instance, nullptr);
         dlclose(vkLib);
         return false;
     }
 
     std::vector<VkPhysicalDevice> gpus(gpuCount);
-    vkEnumeratePhysicalDevices(instance, &gpuCount, gpus.data());
+    api.vkEnumeratePhysicalDevices(instance, &gpuCount, gpus.data());
     VkPhysicalDevice phys = gpus[0];
 
     VkPhysicalDeviceProperties props{};
-    vkGetPhysicalDeviceProperties(phys, &props);
+    api.vkGetPhysicalDeviceProperties(phys, &props);
     VK_LOGI("Passo 4 OK: GPU=%s (vendor=0x%X device=0x%X api=0x%X)",
             props.deviceName, props.vendorID, props.deviceID, props.apiVersion);
 
     uint32_t qCount = 0;
-    vkGetPhysicalDeviceQueueFamilyProperties(phys, &qCount, nullptr);
+    api.vkGetPhysicalDeviceQueueFamilyProperties(phys, &qCount, nullptr);
     std::vector<VkQueueFamilyProperties> qProps(qCount);
-    vkGetPhysicalDeviceQueueFamilyProperties(phys, &qCount, qProps.data());
+    api.vkGetPhysicalDeviceQueueFamilyProperties(phys, &qCount, qProps.data());
 
     uint32_t graphicsQueueFamily = UINT32_MAX;
     for (uint32_t i = 0; i < qCount; ++i) {
@@ -135,7 +177,7 @@ bool VkContext::initializeMinimalTest() {
     if (graphicsQueueFamily == UINT32_MAX) {
         VK_LOGE("Nenhuma queue family grafica encontrada");
         status = "No graphics queue family";
-        vkDestroyInstance(instance, nullptr);
+        api.vkDestroyInstance(instance, nullptr);
         dlclose(vkLib);
         return false;
     }
@@ -153,11 +195,11 @@ bool VkContext::initializeMinimalTest() {
     devInfo.pQueueCreateInfos = &qInfo;
 
     VkDevice device = VK_NULL_HANDLE;
-    res = vkCreateDevice(phys, &devInfo, nullptr, &device);
+    res = api.vkCreateDevice(phys, &devInfo, nullptr, &device);
     if (res != VK_SUCCESS || device == VK_NULL_HANDLE) {
         VK_LOGE("Falha em vkCreateDevice: VkResult=%d", static_cast<int>(res));
         status = "vkCreateDevice failed";
-        vkDestroyInstance(instance, nullptr);
+        api.vkDestroyInstance(instance, nullptr);
         dlclose(vkLib);
         return false;
     }
@@ -174,12 +216,12 @@ bool VkContext::initializeMinimalTest() {
     else dlclose(vkLib);
 
     if (instance_ == nullptr) instance_ = instance;
-    else vkDestroyInstance(instance, nullptr);
+    else api.vkDestroyInstance(instance, nullptr);
 
     if (physicalDevice_ == nullptr) physicalDevice_ = phys;
 
     if (device_ == nullptr) device_ = device;
-    else vkDestroyDevice(device, nullptr);
+    else api.vkDestroyDevice(device, nullptr);
 
     VK_LOGI("Teste minimo Vulkan concluido com sucesso!");
     return true;
