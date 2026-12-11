@@ -1104,7 +1104,7 @@ int main() {
         assert(!scheduler.setWaiting(peer, false));
     }
 
-    std::cout << "volt_nx_test OK | " << timer.summary() << "\n";
+    // The guest GPU queue is bounded and rejects malformed pushbuffers.\n    {\n        GpuCmdQueue boundedQueue;\n        assert(!boundedQueue.submit(0U, 4U));\n        assert(!boundedQueue.submit(0x1000U, 0U));\n        assert(!boundedQueue.submit(0x1000U, 3U));\n        assert(!boundedQueue.submit(0x1000U, GpuCmdQueue::kMaxPushbufferBytes + 4U));\n        for (size_t i = 0; i < GpuCmdQueue::kMaxPending; ++i)\n            assert(boundedQueue.submit(0x1000U + i * 4U, 4U));\n        assert(boundedQueue.pendingCount() == GpuCmdQueue::kMaxPending);\n        assert(!boundedQueue.submit(0x2000U, 4U));\n        GpuSubmission first{};\n        assert(boundedQueue.pop(first));\n        assert(first.fenceId == 1U && first.addr == 0x1000U);\n        assert(boundedQueue.submit(0x3000U, 4U));\n    }\n\n    std::cout << "volt_nx_test OK | " << timer.summary() << "\n";
 
     // 12. Byte loads/stores must work at the final valid byte of guest memory.
     {

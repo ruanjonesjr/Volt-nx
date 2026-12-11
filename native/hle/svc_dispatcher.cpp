@@ -125,7 +125,7 @@ SvcDispatchOutcome SvcDispatcher::dispatch(uint16_t svcImm, CpuContext& cpu) con
             uint64_t pbAddr = cpu.getX(0);
             uint64_t pbSize = cpu.getX(1);
 
-            if (gpuQueue_ == nullptr || gpuState_ == nullptr || pbSize == 0ULL) {
+            // Validate guest address range and packet alignment before queueing.\n            if (gpuQueue_ == nullptr || gpuState_ == nullptr || pbAddr == 0ULL ||\n                pbSize == 0ULL || (pbSize & 3ULL) != 0ULL ||\n                pbSize > GpuCmdQueue::kMaxPushbufferBytes ||\n                !mem_.inBounds(pbAddr, static_cast<size_t>(pbSize))) {
                 cpu.setX(0, SVC_RESULT_GPU_ERR);
                 cpu.setX(1, 0ULL);
                 out.handled = true;
