@@ -36,7 +36,7 @@ VkContext g_vkContext;
 AndroidVulkanPresenter g_presenter;
 Aarch64Runner g_runner;
 uint64_t g_buttons = 0ULL;
-std::atomic<bool> g_guestRunning{false};
+std::atomic<bool> g_guestStopRequested{true};
 
 constexpr uint64_t kRomLoadBaseAddr = 0x00100000ULL;
 constexpr uint64_t kDefaultStackAddr = 0x00800000ULL;
@@ -86,7 +86,6 @@ Java_com_voltnx_MainActivity_nativeRunRom(JNIEnv* env, jobject, jstring jRomPath
     (void)frames;
     g_buttons = static_cast<uint64_t>(buttons);
     g_hid.setButtons(g_buttons);
-    g_guestRunning.store(false);
     g_timer.advanceFrames(1ULL, 60ULL);
     if (romPath.empty()) return env->NewStringUTF("ERRO: Caminho de ROM vazio");
 
@@ -117,14 +116,12 @@ Java_com_voltnx_MainActivity_nativeRunRom(JNIEnv* env, jobject, jstring jRomPath
     EmulatorLoop loop(g_runner, dispatcher, &g_timer);
     // Keep the guest alive across bounded execution slices. Android calls this
     // JNI method from its boot worker; detaching the game surface requests stop.
-    g_guestRunning.store(true);
     EmulatorLoopResult res{};
     constexpr uint64_t kExecutionSliceSteps = 100000ULL;
-    while (g_guestRunning.load()) {
+    while (!g_guestStopRequested.load()) {
         res = loop.run(cpu, mem, kExecutionSliceSteps, 10ULL);
         if (res.stopReason != EmulatorStopReason::BudgetExhausted) break;
     }
-    g_guestRunning.store(false);
     char buf[1200];
     std::snprintf(buf, sizeof(buf),
         "Fmt=%s (%s) | Entry=%s (%zu B, loaded=%s) | Stop=%s | Steps=%llu | SVC=%llu (last=0x%X, res=0x%X) | %s | %s",
@@ -141,11 +138,12 @@ Java_com_voltnx_MainActivity_nativeRunRom(JNIEnv* env, jobject, jstring jRomPath
 extern "C" JNIEXPORT void JNICALL
 Java_com_voltnx_MainActivity_nativeSetSurface(JNIEnv* env, jobject, jobject surface, jint width, jint height) {
     if (!surface) {
-        g_guestRunning.store(false);
+        g_guestStopRequested.store(true);
         g_presenter.detach();
         g_vkContext.detachAndroidSurface();
         return;
     }
+    g_guestStopRequested.store(false);
     ANativeWindow* window = ANativeWindow_fromSurface(env, surface);
     if (!window) return;
     g_vkContext.attachAndroidSurface(window);
