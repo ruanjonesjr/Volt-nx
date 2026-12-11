@@ -3,16 +3,19 @@
 #include "gpu_state.h"
 #include "service_manager.h"
 #include "system_timer.h"
-#include <iomanip>
 #include <sstream>
 
 namespace {
-std::string formatFlags(const NzcvFlags& f) {
+std::string formatPstateFlags(uint64_t pstate) {
+    const bool n = ((pstate >> 31) & 1ULL) != 0ULL;
+    const bool z = ((pstate >> 30) & 1ULL) != 0ULL;
+    const bool c = ((pstate >> 29) & 1ULL) != 0ULL;
+    const bool v = ((pstate >> 28) & 1ULL) != 0ULL;
     std::string out;
-    out.push_back(f.n ? 'N' : '-');
-    out.push_back(f.z ? 'Z' : '-');
-    out.push_back(f.c ? 'C' : '-');
-    out.push_back(f.v ? 'V' : '-');
+    out.push_back(n ? 'N' : '-');
+    out.push_back(z ? 'Z' : '-');
+    out.push_back(c ? 'C' : '-');
+    out.push_back(v ? 'V' : '-');
     return out;
 }
 } // namespace
@@ -25,11 +28,12 @@ std::string EmulatorDiagnostics::buildSummary(const CpuContext* cpu,
     oss << std::hex << std::uppercase;
 
     if (cpu != nullptr) {
-        oss << "CPU[PC=0x" << cpu->pc()
-            << " SP=0x" << cpu->sp()
-            << " X0=0x" << cpu->getX(0)
-            << " NZCV=" << formatFlags(cpu->nzcv())
-            << std::dec << " INSNS=" << cpu->executedInstructions() << "]";
+        oss << "CPU[PC=0x" << cpu->pc
+            << " SP=0x" << cpu->sp
+            << " X0=0x" << cpu->x[0]
+            << " NZCV=" << formatPstateFlags(cpu->pstate)
+            << (cpu->halted ? " HALTED" : "")
+            << "]";
     } else {
         oss << "CPU[null]";
     }
