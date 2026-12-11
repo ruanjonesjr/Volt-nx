@@ -133,24 +133,26 @@ int main() {
 
     // 28. SetHeapSize writes the heap base through the guest output pointer.
     {
-        const uint64_t outAddr = 0x10003000ULL;
+        Memory heapMemory(16ULL * 1024ULL * 1024ULL);
+        SvcDispatcher heapDispatcher(services, hid, heapMemory, &timer, &queue, &gpu, &vfs);
+        const uint64_t outAddr = 0x3000ULL;
         cpu.setX(0, outAddr);
         cpu.setX(1, 0x2000ULL);
-        SvcDispatchOutcome heap = dispatcher.dispatch(SVC_SET_HEAP_SIZE, cpu);
+        SvcDispatchOutcome heap = heapDispatcher.dispatch(SVC_SET_HEAP_SIZE, cpu);
         assert(heap.handled && heap.resultCode == 0U && cpu.getX(0) == 0U);
         uint8_t baseBytes[8]{};
-        assert(mem.readBytes(outAddr, baseBytes, sizeof(baseBytes)) == sizeof(baseBytes));
+        assert(heapMemory.readBytes(outAddr, baseBytes, sizeof(baseBytes)) == sizeof(baseBytes));
         uint64_t heapBase = 0;
         for (size_t i=0;i<8;i++) heapBase |= uint64_t(baseBytes[i]) << (i*8U);
         assert(heapBase == 0x00A00000ULL);
-        assert(mem.regions().back().base == heapBase && mem.regions().back().size == 0x2000U);
+        assert(heapMemory.regions().back().base == heapBase && heapMemory.regions().back().size == 0x2000U);
 
-        cpu.setX(0, mem.size() - 4U);
+        cpu.setX(0, heapMemory.size() - 4U);
         cpu.setX(1, 0x1000U);
-        SvcDispatchOutcome badHeap = dispatcher.dispatch(SVC_SET_HEAP_SIZE, cpu);
+        SvcDispatchOutcome badHeap = heapDispatcher.dispatch(SVC_SET_HEAP_SIZE, cpu);
         assert(badHeap.handled && badHeap.resultCode != 0U);
 
-        SvcDispatchOutcome unsupportedThread = dispatcher.dispatch(SVC_CREATE_THREAD, cpu);
+        SvcDispatchOutcome unsupportedThread = heapDispatcher.dispatch(SVC_CREATE_THREAD, cpu);
         assert(!unsupportedThread.handled);
     }
 
