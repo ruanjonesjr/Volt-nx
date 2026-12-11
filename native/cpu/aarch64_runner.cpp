@@ -537,19 +537,39 @@ Aarch64RunResult Aarch64Runner::stepOnce(CpuContext& cpu, Memory& mem) {
         return res;
     }
 
-    // SBFM / UBFM (64-bit bitfield: SBFX / UBFX)
-    if ((insn & 0xFFC00000U) == 0x93400000U || (insn & 0xFFC00000U) == 0xD3400000U) {
-        bool isUnsigned = ((insn >> 30) & 0x1U) != 0U;
-        unsigned immr = static_cast<unsigned>((insn >> 16) & 0x3FU);
-        unsigned imms = static_cast<unsigned>((insn >> 10) & 0x3FU);
-        size_t rn = static_cast<size_t>((insn >> 5) & 0x1FU);
-        size_t rd = static_cast<size_t>(insn & 0x1FU);
-
-        uint64_t src = (rn == 31U) ? 0ULL : cpu.getX(rn);
-        uint64_t result = isUnsigned
-            ? extractUnsignedBitfield64(src, immr, imms)
-            : extractSignedBitfield64(src, immr, imms);
-
+    // SBFM / UBFM (W/X forms): covers common SBFX/UBFX and bitfield masks.
+    if ((insn & 0x7FC00000U) == 0x13000000U ||
+        (insn & 0x7FC00000U) == 0x53000000U ||
+        (insn & 0x7FC00000U) == 0x93400000U ||
+        (insn & 0x7FC00000U) == 0xD3400000U) {
+        const bool is64 = ((insn >> 31) & 1U) != 0U;
+        const bool isUnsigned = ((insn >> 29) & 1U) != 0U;
+        const unsigned width = is64 ? 64U : 32U;
+        const unsigned immMask = width - 1U;
+        const unsigned immr = static_cast<unsigned>((insn >> 16) & immMask);
+        const unsigned imms = static_cast<unsigned>((insn >> 10) & immMask);
+        const size_t rn = static_cast<size_t>((insn >> 5) & 0x1FU);
+        const size_t rd = static_cast<size_t>(insn & 0x1FU);
+        const uint64_t source = rn == 31U ? 0ULL : cpu.getX(rn);
+        uint64_t result = 0ULL;
+        if (is64) {
+            result = isUnsigned ? extractUnsignedBitfield64(source, immr, imms)
+                                 : extractSignedBitfield64(source, immr, imms);
+        } else {
+            const uint32_t value = static_cast<uint32_t>(source);
+            uint32_t rotated = immr == 0U ? value
+                : static_cast<uint32_t>((value >> immr) | (value << (32U - immr)));
+            const unsigned fieldWidth = imms >= immr ? (imms - immr + 1U) : (imms + 1U);
+            const uint32_t mask = fieldWidth == 32U ? 0xFFFFFFFFU : ((1U << fieldWidth) - 1U);
+            const uint32_t field = rotated & mask;
+            if (isUnsigned) result = field;
+            else {
+                const unsigned signBit = fieldWidth - 1U;
+                const uint32_t extended = (field & (1U << signBit)) != 0U
+                    ? (field | ~mask) : field;
+                result = static_cast<uint64_t>(static_cast<int64_t>(static_cast<int32_t>(extended)));
+            }
+        }
         cpu.setX(rd, result);
         cpu.recordInstruction();
         cpu.advancePc(4ULL);
@@ -557,18 +577,39 @@ Aarch64RunResult Aarch64Runner::stepOnce(CpuContext& cpu, Memory& mem) {
         return res;
     }
 
-    // Data-processing (2 sources) 64-bit: LSLV (0x9AC02000) / LSRV (0x9AC02400)
-    if ((insn & 0xFFE0FC00U) == 0x9AC02000U || (insn & 0xFFE0FC00U) == 0x9AC02400U) {
-        uint32_t opcode = (insn >> 10) & 0x3FU;
-        size_t rm = static_cast<size_t>((insn >> 16) & 0x1FU);
-        size_t rn = static_cast<size_t>((insn >> 5) & 0x1FU);
-        size_t rd = static_cast<size_t>(insn & 0x1FU);
-
-        uint64_t lhs = (rn == 31U) ? 0ULL : cpu.getX(rn);
-        unsigned amt = static_cast<unsigned>(((rm == 31U) ? 0ULL : cpu.getX(rm)) & 63ULL);
-        uint64_t out = (opcode == 0x08U) ? (lhs << amt) : (lhs >> amt);
-
-        cpu.setX(rd, out);
+    // Variable shifts/rotate (LSLV, LSRV, ASRV, RORV), 32-bit and 64-bit.
+    if ((insn & 0x5FE0FC00U) == 0x1AC02000U) {
+        const bool is64 = ((insn >> 31) & 1U) != 0U;
+        const uint32_t opcode = (insn >> 10) & 0x3FU;
+        const size_t rm = static_cast<size_t>((insn >> 16) & 0x1FU);
+        const size_t rn = static_cast<size_t>((insn >> 5) & 0x1FU);
+        const size_t rd = static_cast<size_t>(insn & 0x1FU);
+        const uint64_t lhs = rn == 31U ? 0ULL : cpu.getX(rn);
+        const uint64_t rhs = rm == 31U ? 0ULL : cpu.getX(rm);
+        uint64_t result = 0ULL;
+        if (is64) {
+            const unsigned amount = static_cast<unsigned>(rhs & 63ULL);
+            switch (opcode) {
+                case 0x08U: result = lhs << amount; break;
+                case 0x09U: result = lhs >> amount; break;
+                case 0x0AU: result = static_cast<uint64_t>(static_cast<int64_t>(lhs) >> amount); break;
+                case 0x0BU: result = applyShift64(lhs, 3U, amount); break;
+                default: res.stopReason = Aarch64StopReason::InvalidInstruction; return res;
+            }
+        } else {
+            const uint32_t value = static_cast<uint32_t>(lhs);
+            const unsigned amount = static_cast<unsigned>(rhs & 31ULL);
+            uint32_t shifted = 0U;
+            switch (opcode) {
+                case 0x08U: shifted = value << amount; break;
+                case 0x09U: shifted = value >> amount; break;
+                case 0x0AU: shifted = static_cast<uint32_t>(static_cast<int32_t>(value) >> amount); break;
+                case 0x0BU: shifted = applyShift32(value, 3U, amount); break;
+                default: res.stopReason = Aarch64StopReason::InvalidInstruction; return res;
+            }
+            result = shifted;
+        }
+        cpu.setX(rd, result);
         cpu.recordInstruction();
         cpu.advancePc(4ULL);
         res.stepsExecuted = 1ULL;
