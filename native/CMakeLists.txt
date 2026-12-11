@@ -29,3 +29,8 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/volt_nx_test.cpp")
     add_executable(volt_nx_test "${CMAKE_CURRENT_SOURCE_DIR}/tests/volt_nx_test.cpp")
     target_link_libraries(volt_nx_test PRIVATE volt_nx_core)
 endif()
+
+include(CTest)
+if(BUILD_TESTING)
+    add_test(NAME volt_nx_native_tests COMMAND volt_nx_test)
+endif()

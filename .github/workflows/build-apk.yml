@@ -15,6 +15,12 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Build and run native core tests
+        run: |
+          cmake -S native -B build-native -DCMAKE_BUILD_TYPE=Debug
+          cmake --build build-native --parallel 2
+          ctest --test-dir build-native --output-on-failure
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
