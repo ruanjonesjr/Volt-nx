@@ -41,7 +41,7 @@ bool AndroidVulkanPresenter::attach(ANativeWindow* window, uint32_t width, uint3
     ANativeWindow_setBuffersGeometry(window_, static_cast<int32_t>(width_),
                                      static_cast<int32_t>(height_), WINDOW_FORMAT_RGBA_8888);
     if (!createInstanceAndSurface() || !selectDeviceAndQueue() ||
-        !createSwapchain() || !createRenderResources() || !recordClearCommands()) {
+        !createSwapchain() || !createRenderResources()) {
         detach();
         return false;
     }
@@ -276,31 +276,40 @@ bool AndroidVulkanPresenter::createRenderResources() {
     return true;
 }
 
-bool AndroidVulkanPresenter::recordClearCommands() {
-    for (size_t i = 0; i < commandBuffers_.size(); ++i) {
-        VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
-        VkResult result = vkBeginCommandBuffer(commandBuffers_[i], &begin);
-        if (result != VK_SUCCESS) { setError("vkBeginCommandBuffer", result); return false; }
-        VkClearValue clear{};
-        clear.color.float32[0] = 0.025f;
-        clear.color.float32[1] = 0.055f;
-        clear.color.float32[2] = 0.095f;
-        clear.color.float32[3] = 1.0f;
-        VkRenderPassBeginInfo pass{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
-        pass.renderPass = renderPass_;
-        pass.framebuffer = framebuffers_[i];
-        pass.renderArea.extent = extent_;
-        pass.clearValueCount = 1;
-        pass.pClearValues = &clear;
-        vkCmdBeginRenderPass(commandBuffers_[i], &pass, VK_SUBPASS_CONTENTS_INLINE);
-        vkCmdEndRenderPass(commandBuffers_[i]);
-        result = vkEndCommandBuffer(commandBuffers_[i]);
-        if (result != VK_SUCCESS) { setError("vkEndCommandBuffer", result); return false; }
+bool AndroidVulkanPresenter::recordClearCommand(uint32_t imageIndex, uint32_t clearColorRgba) {
+    if (imageIndex >= commandBuffers_.size() || imageIndex >= framebuffers_.size()) {
+        status_ = "Índice de imagem Vulkan inválido";
+        return false;
     }
+    VkCommandBuffer commandBuffer = commandBuffers_[imageIndex];
+    VkResult result = vkResetCommandBuffer(commandBuffer, 0);
+    if (result != VK_SUCCESS) { setError("vkResetCommandBuffer", result); return false; }
+    VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+    result = vkBeginCommandBuffer(commandBuffer, &begin);
+    if (result != VK_SUCCESS) { setError("vkBeginCommandBuffer", result); return false; }
+
+    // O SVC de GPU do núcleo publica CLEAR em RGBA 0xRRGGBBAA.
+    // A cor é lida a cada quadro, depois da aquisição da imagem da swapchain.
+    VkClearValue clear{};
+    clear.color.float32[0] = static_cast<float>((clearColorRgba >> 24U) & 0xFFU) / 255.0f;
+    clear.color.float32[1] = static_cast<float>((clearColorRgba >> 16U) & 0xFFU) / 255.0f;
+    clear.color.float32[2] = static_cast<float>((clearColorRgba >> 8U) & 0xFFU) / 255.0f;
+    clear.color.float32[3] = static_cast<float>(clearColorRgba & 0xFFU) / 255.0f;
+
+    VkRenderPassBeginInfo pass{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
+    pass.renderPass = renderPass_;
+    pass.framebuffer = framebuffers_[imageIndex];
+    pass.renderArea.extent = extent_;
+    pass.clearValueCount = 1;
+    pass.pClearValues = &clear;
+    vkCmdBeginRenderPass(commandBuffer, &pass, VK_SUBPASS_CONTENTS_INLINE);
+    vkCmdEndRenderPass(commandBuffer);
+    result = vkEndCommandBuffer(commandBuffer);
+    if (result != VK_SUCCESS) { setError("vkEndCommandBuffer", result); return false; }
     return true;
 }
 
-bool AndroidVulkanPresenter::renderFrame() {
+bool AndroidVulkanPresenter::renderFrame(uint32_t clearColorRgba) {
     if (!device_ || !swapchain_) { status_ = "Render ignorado: Surface/swapchain indisponível"; return false; }
     VkResult result = vkWaitForFences(device_, 1, &frameFence_, VK_TRUE, UINT64_MAX);
     if (result != VK_SUCCESS) { setError("vkWaitForFences", result); return false; }
@@ -308,6 +317,7 @@ bool AndroidVulkanPresenter::renderFrame() {
     result = acquireNextImage_(device_, swapchain_, UINT64_MAX, imageAvailable_, VK_NULL_HANDLE, &imageIndex);
     if (result == VK_ERROR_OUT_OF_DATE_KHR) { status_ = "Swapchain desatualizada; aguardando recriação"; return false; }
     if (result != VK_SUCCESS && result != VK_SUBOPTIMAL_KHR) { setError("vkAcquireNextImageKHR", result); return false; }
+    if (!recordClearCommand(imageIndex, clearColorRgba)) return false;
     vkResetFences(device_, 1, &frameFence_);
     VkPipelineStageFlags waitStage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
     VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};

@@ -6,7 +6,7 @@ void GpuState::setViewport(int width, int height) {
 }
 
 void GpuState::enqueueClear(uint32_t color) {
-    lastClearColor_ = color;
+    lastClearColor_.store(color, std::memory_order_relaxed);
     ++clearCalls_;
 }
 

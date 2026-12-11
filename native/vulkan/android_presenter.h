@@ -21,7 +21,7 @@ public:
     bool attach(ANativeWindow* window, uint32_t width, uint32_t height);
     void detach();
     bool resize(uint32_t width, uint32_t height);
-    bool renderFrame();
+    bool renderFrame(uint32_t clearColorRgba);
     const std::string& status() const { return status_; }
     const std::string& gpuName() const { return gpuName_; }
     uint64_t presentedFrames() const { return presentedFrames_; }
@@ -31,7 +31,7 @@ private:
     bool selectDeviceAndQueue();
     bool createSwapchain();
     bool createRenderResources();
-    bool recordClearCommands();
+    bool recordClearCommand(uint32_t imageIndex, uint32_t clearColorRgba);
     void destroySwapchainResources();
     void setError(const char* operation, VkResult result);
 

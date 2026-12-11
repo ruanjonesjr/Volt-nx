@@ -154,7 +154,7 @@ Java_com_voltnx_MainActivity_nativeSetSurface(JNIEnv* env, jobject, jobject surf
 
 extern "C" JNIEXPORT jboolean JNICALL
 Java_com_voltnx_MainActivity_nativeRenderFrame(JNIEnv*, jobject) {
-    return g_presenter.renderFrame() ? JNI_TRUE : JNI_FALSE;
+    return g_presenter.renderFrame(g_gpuState.lastClearColor()) ? JNI_TRUE : JNI_FALSE;
 }
 
 extern "C" {

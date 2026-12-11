@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <atomic>
 #include <string>
 #include <unordered_map>
 
@@ -42,7 +43,7 @@ public:
     uint64_t frameCount() const { return frameCount_; }
     uint64_t drawCalls() const { return drawCalls_; }
     uint64_t clearCalls() const { return clearCalls_; }
-      uint32_t lastClearColor() const { return lastClearColor_; }
+      uint32_t lastClearColor() const { return lastClearColor_.load(std::memory_order_relaxed); }
       uint64_t totalVertices() const { return totalVertices_; }
       uint64_t totalInstances() const { return totalInstances_; }
     BlendState blendState() const { return blendState_; }
@@ -62,7 +63,7 @@ private:
     uint64_t frameCount_ = 0ULL;
     uint64_t drawCalls_ = 0ULL;
     uint64_t clearCalls_ = 0ULL;
-      uint32_t lastClearColor_ = 0U;
+      std::atomic<uint32_t> lastClearColor_{0U};
       uint64_t totalVertices_ = 0ULL;
       uint64_t totalInstances_ = 0ULL;
 
