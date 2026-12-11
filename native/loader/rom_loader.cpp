@@ -274,41 +274,51 @@ bool loadMainExecutable(
     if (outLoadedBytes) *outLoadedBytes = 0;
     if (!rom.ok || rom.pfs0Entries.empty()) return false;
 
-    size_t chosen = rom.pfs0Entries.size();
+    // Prefer the conventional ExeFS "main", then try every .nso module.
+    // A malformed first candidate must not hide a later valid executable.
+    std::vector<size_t> candidates;
+    candidates.reserve(rom.pfs0Entries.size());
+    for (size_t i = 0; i < rom.pfs0Entries.size(); ++i) {
+        if (rom.pfs0Entries[i].name == "main") candidates.push_back(i);
+    }
     for (size_t i = 0; i < rom.pfs0Entries.size(); ++i) {
         const std::string& n = rom.pfs0Entries[i].name;
         const bool isNso = n.size() >= 4 && n.compare(n.size() - 4, 4, ".nso") == 0;
-        const bool isNro = n.size() >= 4 && n.compare(n.size() - 4, 4, ".nro") == 0;
-        if (n == "main" || isNso || isNro) {
-            chosen = i;
-            break;
-        }
+        if (isNso) candidates.push_back(i);
     }
-    // Never treat the first NCA/container entry as machine code.
-    if (chosen == rom.pfs0Entries.size()) return false;
+    if (candidates.empty()) return false;
 
-    const Pfs0Entry& selected = rom.pfs0Entries[chosen];
-    if (selected.size > static_cast<uint64_t>(std::numeric_limits<size_t>::max()) ||
-        selected.offset > rom.sizeBytes || selected.size > rom.sizeBytes - selected.offset)
-        return false;
     std::ifstream input(path, std::ios::binary);
     if (!input.is_open()) return false;
-    input.seekg(static_cast<std::streamoff>(selected.offset), std::ios::beg);
-    std::vector<uint8_t> bytes(static_cast<size_t>(selected.size));
-    if (bytes.empty() || !input.read(reinterpret_cast<char*>(bytes.data()),
-                                     static_cast<std::streamsize>(bytes.size())))
-        return false;
+    for (const size_t index : candidates) {
+        const Pfs0Entry& selected = rom.pfs0Entries[index];
+        if (selected.size < 0x6C ||
+            selected.size > static_cast<uint64_t>(std::numeric_limits<size_t>::max()) ||
+            selected.offset > rom.sizeBytes || selected.size > rom.sizeBytes - selected.offset ||
+            selected.offset > static_cast<uint64_t>(std::numeric_limits<std::streamoff>::max()) ||
+            selected.size > static_cast<uint64_t>(std::numeric_limits<std::streamsize>::max())) {
+            continue;
+        }
 
-    NsoHeaderInfo nsoInfo;
-    if (NsoLoader::parseHeader(bytes, nsoInfo)) {
-        if (!NsoLoader::mapIntoMemory(bytes, dstAddr, mem, &nsoInfo)) return false;
+        input.clear();
+        input.seekg(static_cast<std::streamoff>(selected.offset), std::ios::beg);
+        std::vector<uint8_t> bytes(static_cast<size_t>(selected.size));
+        if (!input.read(reinterpret_cast<char*>(bytes.data()),
+                        static_cast<std::streamsize>(bytes.size()))) {
+            continue;
+        }
+
+        NsoHeaderInfo nsoInfo;
+        if (!NsoLoader::parseHeader(bytes, nsoInfo)) continue;
+        if (!NsoLoader::mapIntoMemory(bytes, dstAddr, mem, &nsoInfo)) continue;
+
         if (outEntryName) *outEntryName = selected.name;
         if (outLoadedBytes) *outLoadedBytes = static_cast<size_t>(nsoInfo.textSize) +
             static_cast<size_t>(nsoInfo.roSize) + static_cast<size_t>(nsoInfo.dataSize);
         return true;
     }
 
-    // NRO/other formats are not AArch64 entry images in this loader yet.
+    // NRO and encrypted NCA content are intentionally not interpreted as NSO.
     return false;
 }
 

@@ -16,8 +16,9 @@ uint32_t u32Le(const std::vector<uint8_t>& b, size_t off) {
 } // namespace
 
 bool NsoLoader::parseHeader(const std::vector<uint8_t>& bytes, NsoHeaderInfo& out) {
-    // Magic "NSO0" = 0x304F534E em little-endian
-    if (bytes.size() < 0x40) return false;
+    // NSO segment descriptors and compressed-size fields extend through 0x6B.
+    // Reject truncated headers instead of silently substituting guessed sizes.
+    if (bytes.size() < 0x6C) return false;
     uint32_t magic = u32Le(bytes, 0x00);
     if (magic != 0x304F534EU) return false;
 
