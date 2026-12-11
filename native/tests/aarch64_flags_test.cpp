@@ -56,16 +56,21 @@ int main() {
     }
     // All signed/unsigned condition families consume the full NZCV state.
     {
+        Memory memory(0x1000);
+        memory.write32(0, 0x54000040U); // B.HI +8
+        memory.write32(4, 0xD503201FU); // NOP at fall-through
         Cpu cpu;
         cpu.flagN = false; cpu.flagZ = false; cpu.flagC = true; cpu.flagV = false;
-        runOne(0x54000040U, cpu); // B.HI +8
-        assert(cpu.pc == 12U);
+        const auto result = runAarch64Basic(cpu, memory, 0, 1);
+        assert(result.stepsExecuted == 1U && cpu.pc == 8U);
     }
     {
+        Memory memory(0x1000);
+        memory.write32(0, 0x54000040U); // B.HI +8
         Cpu cpu;
         cpu.flagN = true; cpu.flagZ = false; cpu.flagC = false; cpu.flagV = true;
-        runOne(0x54000040U, cpu); // B.HI must not branch when C=0
-        assert(cpu.pc == 8U);
+        const auto result = runAarch64Basic(cpu, memory, 0, 1);
+        assert(result.stepsExecuted == 1U && cpu.pc == 4U);
     }
     // 32-bit ADDS W0, W0, #1 detects signed overflow at INT32_MAX.
     {
