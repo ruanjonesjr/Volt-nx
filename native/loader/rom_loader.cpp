@@ -240,7 +240,6 @@ bool loadPfs0EntryToMemory(
     uint64_t dstAddr,
     size_t* outLoadedBytes) {
     if (outLoadedBytes) *outLoadedBytes = 0;
-    if (outEntryPoint) *outEntryPoint = 0;
     if (!rom.ok || entryIndex >= rom.pfs0Entries.size()) return false;
 
     const Pfs0Entry& e = rom.pfs0Entries[entryIndex];
