@@ -1,3 +1,4 @@
+#include "volt_touch_input.h"
 #include <dlfcn.h>
 #include <jni.h>
 #include <cstdint>
@@ -148,3 +149,19 @@ Java_com_voltnx_MainActivity_nativeSetSurface(JNIEnv* env, jobject, jobject surf
     }
     dlclose(androidLib);
 }
+
+extern "C" {
+
+JNIEXPORT void JNICALL
+Java_com_voltnx_emulator_MainActivity_nativeSetTouchButton(
+    JNIEnv* /*env*/, jobject /*thiz*/, jint buttonMask, jboolean pressed) {
+    voltTouchSetButton(static_cast<uint32_t>(buttonMask), pressed == JNI_TRUE);
+}
+
+JNIEXPORT void JNICALL
+Java_com_voltnx_emulator_MainActivity_nativeSetLeftStick(
+    JNIEnv* /*env*/, jobject /*thiz*/, jfloat x, jfloat y) {
+    voltTouchSetLeftStick(static_cast<float>(x), static_cast<float>(y));
+}
+
+} // extern "C"
