@@ -775,6 +775,32 @@ int main() {
         assert(homebrewCpu.getX(0) == 42ULL);
     }
 
+    // 27c. Apply the standard AArch64 RELA relative relocation through MOD0.
+    {
+        std::vector<uint8_t> nro(0x140U, 0U);
+        nro[0x10]='N'; nro[0x11]='R'; nro[0x12]='O'; nro[0x13]='0';
+        auto put32=[&](size_t p,uint32_t v){for(size_t i=0;i<4;++i)nro[p+i]=uint8_t(v>>(i*8U));};
+        auto put64=[&](size_t p,uint64_t v){for(size_t i=0;i<8;++i)nro[p+i]=uint8_t(v>>(i*8U));};
+        put32(0x18,0x140U); put32(0x20,0x80U); put32(0x24,0x40U);
+        put32(0x28,0xC0U); put32(0x2C,0x40U); put32(0x30,0x100U);
+        put32(0x34,0x40U); put32(0x38,0U);
+        put32(0x04,0xC0U); // NroStart::mod_offset
+        put32(0xC0,0x30444F4DU); // MOD0
+        put32(0xC4,0x20U);       // dynamic table is MOD0 + 0x20
+        put64(0xE0,7U); put64(0xE8,0x120U); // DT_RELA
+        put64(0xF0,8U); put64(0xF8,24U);    // DT_RELASZ
+        put64(0x100,0U); put64(0x108,0U);  // DT_NULL
+        put64(0x120,0x120U); put64(0x128,1027U); put64(0x130,0x88U);
+        Memory relocated(0x4000U);
+        constexpr uint64_t relocatedBase=0x1000U;
+        assert(NroLoader::mapIntoMemory(nro,relocatedBase,relocated));
+        uint8_t bytes[8]{};
+        assert(relocated.readBytes(relocatedBase+0x120U,bytes,sizeof(bytes))==sizeof(bytes));
+        uint64_t relocatedValue=0;
+        for(size_t i=0;i<8;++i) relocatedValue|=uint64_t(bytes[i])<<(i*8U);
+        assert(relocatedValue==relocatedBase+0x88U);
+    }
+
     // 28. 16-bit STRH/LDRH unsigned-immediate round trip.
     {
         const uint64_t halfAddr = 0x1000F400ULL;
