@@ -13,6 +13,13 @@ file(GLOB_RECURSE VOLT_NX_SOURCES CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/vfs/*.cpp"
 )
 
+# Keep the scheduler linked into Android's shared native library as well as host tests.
+set(VOLT_NX_SCHEDULER_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/hle/scheduler.cpp")
+list(FIND VOLT_NX_SOURCES "${VOLT_NX_SCHEDULER_SOURCE}" VOLT_NX_SCHEDULER_INDEX)
+if(VOLT_NX_SCHEDULER_INDEX EQUAL -1)
+    list(APPEND VOLT_NX_SOURCES "${VOLT_NX_SCHEDULER_SOURCE}")
+endif()
+
 add_library(volt_nx_core STATIC ${VOLT_NX_SOURCES})
 
 target_include_directories(volt_nx_core PUBLIC
