@@ -5,6 +5,8 @@
 #include <cstdint>
 #include <atomic>
 #include <cstdio>
+#include <chrono>
+#include <thread>
 #include <string>
 
 #include "aarch64_decoder.h"
@@ -37,6 +39,7 @@ AndroidVulkanPresenter g_presenter;
 Aarch64Runner g_runner;
 uint64_t g_buttons = 0ULL;
 std::atomic<bool> g_guestStopRequested{true};
+std::atomic<bool> g_surfaceAttached{false};
 
 constexpr uint64_t kRomLoadBaseAddr = 0x00100000ULL;
 constexpr uint64_t kDefaultStackAddr = 0x00800000ULL;
@@ -110,6 +113,17 @@ Java_com_voltnx_MainActivity_nativeRunRom(JNIEnv* env, jobject, jstring jRomPath
         return env->NewStringUTF(reason.c_str());
     }
 
+    // The Android Surface callback can arrive just after the ROM picker closes.
+    // Wait briefly for the game screen before starting the guest, otherwise the
+    // first execution slice could finish before the continuous run loop is armed.
+    for (unsigned wait =  0; wait < 200U && !g_surfaceAttached.load(); ++wait) {
+        if (g_guestStopRequested.load()) std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        else break;
+    }
+    if (!g_surfaceAttached.load()) {
+        return env->NewStringUTF("Execução não iniciada: Surface da tela de jogo não foi anexada.");
+    }
+
     CpuContext cpu;
     cpu.reset();
     cpu.setPc(entryPoint);
@@ -141,15 +155,18 @@ extern "C" JNIEXPORT void JNICALL
 Java_com_voltnx_MainActivity_nativeSetSurface(JNIEnv* env, jobject, jobject surface, jint width, jint height) {
     if (!surface) {
         g_guestStopRequested.store(true);
+        g_surfaceAttached.store(false);
         g_presenter.detach();
         g_vkContext.detachAndroidSurface();
         return;
     }
-    g_guestStopRequested.store(false);
+    g_guestStopRequested.store(true);
     ANativeWindow* window = ANativeWindow_fromSurface(env, surface);
     if (!window) return;
     g_vkContext.attachAndroidSurface(window);
     g_presenter.attach(window, static_cast<uint32_t>(width), static_cast<uint32_t>(height));
+    g_surfaceAttached.store(true);
+    g_guestStopRequested.store(false);
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
