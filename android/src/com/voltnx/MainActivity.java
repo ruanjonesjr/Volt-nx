@@ -425,6 +425,8 @@ public class MainActivity extends Activity {
 
     @Override protected void onDestroy() {
         ui.removeCallbacks(framePump);
+        nativeSetButtons(0L);
+        nativeSetSurface(null, 0, 0);
         super.onDestroy();
     }
 }
