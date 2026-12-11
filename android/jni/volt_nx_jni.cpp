@@ -1,10 +1,13 @@
+#include <dlfcn.h>
 #include <jni.h>
 #include <cstdint>
 #include <cstdio>
 #include <string>
 
-#include "aarch64_runner.h"
+#include "aarch64_decoder.h"
 #include "cpu_context.h"
+#include "aarch64_runner.h"
+#include "cpu.h"
 #include "emulator_diagnostics.h"
 #include "emulator_loop.h"
 #include "gpu_cmd_queue.h"
@@ -16,6 +19,7 @@
 #include "svc_dispatcher.h"
 #include "system_timer.h"
 #include "vfs_archive.h"
+#include "vk_context.h"
 
 namespace {
 SystemTimer g_timer;
@@ -24,6 +28,7 @@ HidInput g_hid;
 GpuCmdQueue g_gpuQueue;
 GpuState g_gpuState;
 VfsArchive g_vfs;
+VkContext g_vkContext;
 Aarch64Runner g_runner;
 uint64_t g_buttons = 0ULL;
 
@@ -52,7 +57,8 @@ extern "C" JNIEXPORT jstring JNICALL
 Java_com_voltnx_MainActivity_nativeGetStatus(JNIEnv* env, jobject /*thiz*/, jlong buttons) {
     g_buttons = static_cast<uint64_t>(buttons);
     g_hid.setButtons(g_buttons);
-    std::string info = g_timer.summary() + " | HID=0x" + std::to_string(g_buttons);
+    g_vkContext.syncFromGpuState(g_gpuState);
+    std::string info = g_timer.summary() + " | HID=0x" + std::to_string(g_buttons) + " | " + g_vkContext.summary();
     return env->NewStringUTF(info.c_str());
 }
 
@@ -117,8 +123,28 @@ Java_com_voltnx_MainActivity_nativeRunRom(JNIEnv* env, jobject /*thiz*/, jstring
         static_cast<unsigned long long>(res.svcCount),
         static_cast<unsigned int>(res.lastSvcImm),
         static_cast<unsigned int>(res.lastSvcResult),
-        EmulatorDiagnostics::buildSummary(&cpu, &g_services, &g_timer, &g_gpuState).c_str()
+        ([&cpu]() { g_vkContext.syncFromGpuState(g_gpuState); return EmulatorDiagnostics::buildSummary(&cpu, &g_services, &g_timer, &g_gpuState) + " | " + g_vkContext.summary(); })().c_str()
     );
 
     return env->NewStringUTF(buf);
+}
+
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_voltnx_MainActivity_nativeSetSurface(JNIEnv* env, jobject, jobject surface) {
+    if (!surface) {
+        g_vkContext.detachAndroidSurface();
+        return;
+    }
+    void* androidLib = dlopen("libandroid.so", RTLD_NOW | RTLD_LOCAL);
+    if (!androidLib) {
+        return;
+    }
+    using PFN_fromSurface = void* (*)(JNIEnv*, jobject);
+    auto fromSurface = reinterpret_cast<PFN_fromSurface>(dlsym(androidLib, "ANativeWindow_fromSurface"));
+    if (fromSurface) {
+        void* win = fromSurface(env, surface);
+        g_vkContext.attachAndroidSurface(win);
+    }
+    dlclose(androidLib);
 }
