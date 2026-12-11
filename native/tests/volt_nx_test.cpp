@@ -752,7 +752,7 @@ int main() {
         setNro32(0x30, 0x58U); // empty data segment
         setNro32(0x34, 0U);
         setNro32(0x38, 0U);    // no BSS
-        const uint32_t movzX0_42 = 0xD2854000U;
+        const uint32_t movzX0_42 = 0xD2800540U;
         const uint32_t exitThreadSvc = 0xD4000301U;
         for (size_t i = 0; i < 4; ++i) {
             homebrew[0x50 + i] = static_cast<uint8_t>(movzX0_42 >> (i * 8U));
