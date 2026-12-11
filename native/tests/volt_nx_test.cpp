@@ -787,15 +787,15 @@ int main() {
         put32(0x04,0xC0U); // NroStart::mod_offset
         put32(0xC0,0x30444F4DU); // MOD0
         put32(0xC4,0x20U);       // dynamic table is MOD0 + 0x20
-        put64(0xE0,7U); put64(0xE8,0x120U); // DT_RELA
+        put64(0xE0,7U); put64(0xE8,0x118U); // DT_RELA
         put64(0xF0,8U); put64(0xF8,24U);    // DT_RELASZ
         put64(0x100,0U); put64(0x108,0U);  // DT_NULL
-        put64(0x120,0x120U); put64(0x128,1027U); put64(0x130,0x88U);
+        put64(0x118,0x138U); put64(0x120,1027U); put64(0x128,0x88U);
         Memory relocated(0x4000U);
         constexpr uint64_t relocatedBase=0x1000U;
         assert(NroLoader::mapIntoMemory(nro,relocatedBase,relocated));
         uint8_t bytes[8]{};
-        assert(relocated.readBytes(relocatedBase+0x120U,bytes,sizeof(bytes))==sizeof(bytes));
+        assert(relocated.readBytes(relocatedBase+0x138U,bytes,sizeof(bytes))==sizeof(bytes));
         uint64_t relocatedValue=0;
         for(size_t i=0;i<8;++i) relocatedValue|=uint64_t(bytes[i])<<(i*8U);
         assert(relocatedValue==relocatedBase+0x88U);
