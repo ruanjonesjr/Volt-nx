@@ -5,7 +5,7 @@
 #include <algorithm>
 #include <cstring>
 #include <fstream>
-#include <iomanip>
+#include <iomanip>\n#include <limits>
 #include <sstream>
 
 namespace {
@@ -83,28 +83,35 @@ RomInfo inspectRomFile(const std::string& path) {
         uint64_t totalTableBytes = static_cast<uint64_t>(fileCount) * entrySize + strTableSize;
         uint64_t dataBase = 16ULL + totalTableBytes;
 
-        if (fileCount > 0 && fileCount <= 256 && dataBase <= info.sizeBytes) {
+        if (fileCount > 0 && fileCount <= 256 && dataBase <= info.sizeBytes &&
+            totalTableBytes <= static_cast<uint64_t>(std::numeric_limits<size_t>::max())) {
             std::vector<uint8_t> tableBuf(static_cast<size_t>(totalTableBytes));
             f.seekg(static_cast<std::streamoff>(tableStart), std::ios::beg);
             if (f.read(reinterpret_cast<char*>(tableBuf.data()), static_cast<std::streamsize>(totalTableBytes))) {
-                const char* strBase = reinterpret_cast<const char*>(tableBuf.data() + static_cast<size_t>(fileCount) * entrySize);
+                const size_t namesBase = static_cast<size_t>(fileCount) * static_cast<size_t>(entrySize);
+                const char* strBase = reinterpret_cast<const char*>(tableBuf.data() + namesBase);
                 for (uint32_t i = 0; i < fileCount; ++i) {
-                    const uint8_t* e = tableBuf.data() + static_cast<size_t>(i) * entrySize;
-                    uint64_t relOff = readLe64(e);
-                    uint64_t fSize = readLe64(e + 8);
-                    uint32_t nameOff = readLe32(e + 16);
+                    const uint8_t* e = tableBuf.data() + static_cast<size_t>(i) * static_cast<size_t>(entrySize);
+                    const uint64_t relOff = readLe64(e);
+                    const uint64_t fSize = readLe64(e + 8);
+                    const uint32_t nameOff = readLe32(e + 16);
 
-                    std::string name;
-                    if (nameOff < strTableSize) {
-                        name = std::string(strBase + nameOff);
+                    // Reject malformed entries before using their offsets or names.
+                    if (relOff > info.sizeBytes - dataBase ||
+                        fSize > info.sizeBytes - dataBase - relOff ||
+                        nameOff >= strTableSize) {
+                        continue;
                     }
-                    if (name.empty()) {
-                        name = "entry_" + std::to_string(i);
-                    }
+                    const char* nameStart = strBase + nameOff;
+                    const size_t nameRemaining = static_cast<size_t>(strTableSize - nameOff);
+                    const void* nameEnd = std::memchr(nameStart, '\\0', nameRemaining);
+                    if (!nameEnd) continue;
+                    const size_t nameLength = static_cast<const char*>(nameEnd) - nameStart;
+                    if (nameLength == 0) continue;
 
                     Pfs0Entry pe;
-                    pe.name = name;
-                    pe.offset = dataBase + relOff;
+                    pe.name.assign(nameStart, nameLength);
+                    pe.offset = dataBase + relOff; // validated above, so addition cannot overflow
                     pe.size = fSize;
                     info.pfs0Entries.push_back(pe);
 
