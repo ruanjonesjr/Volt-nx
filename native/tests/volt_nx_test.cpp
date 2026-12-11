@@ -3,6 +3,7 @@
 #include <sstream>
 #include <string>
 #include "partition_fs.h"
+#include "romfs_reader.h"
 #include "cpu.h"
 #include "memory.h"
 #include "aarch64_decoder.h"
@@ -486,6 +487,34 @@ int main() {
         std::istringstream shortStream(raw,std::ios::binary);
         PartitionFsInfo shortInfo;
         assert(!readPartitionFs(shortStream,0,pfs.size()-2,shortInfo));
+    }
+
+    // 24. RomFS plaintext metadata header and root-directory bounds.
+    {
+        std::vector<uint8_t> image(0x88,0);
+        auto set64=[&](size_t at,uint64_t v){for(int i=0;i<8;i++)image[at+i]=static_cast<uint8_t>(v>>(i*8));};
+        auto set32=[&](size_t at,uint32_t v){for(int i=0;i<4;i++)image[at+i]=static_cast<uint8_t>(v>>(i*8));};
+        set64(0x00,0x88);      // header size / plaintext layer length
+        set64(0x18,0x50);      // directory metadata offset
+        set64(0x20,0x18);      // directory metadata size
+        set64(0x38,0x68);      // file metadata offset
+        set64(0x40,0x20);      // file metadata size
+        set64(0x48,0x88);      // file data offset
+        set32(0x50+0x00,0xFFFFFFFFU); // root parent
+        set32(0x50+0x04,0xFFFFFFFFU); // root sibling
+        set32(0x50+0x08,0xFFFFFFFFU); // no child directory
+        set32(0x50+0x0C,0xFFFFFFFFU); // no child file
+        set32(0x50+0x10,0xFFFFFFFFU); // hash sibling
+        set32(0x50+0x14,0);           // root name length
+        std::string raw(reinterpret_cast<const char*>(image.data()),image.size());
+        std::istringstream romfsStream(raw,std::ios::binary);
+        RomFsInfo romfsInfo;
+        assert(readRomFs(romfsStream,0,image.size(),romfsInfo));
+        assert(romfsInfo.valid && romfsInfo.files.empty());
+        assert(romfsInfo.fileDataOffset==0x88);
+        std::istringstream truncatedRomFs(raw,std::ios::binary);
+        RomFsInfo truncatedInfo;
+        assert(!readRomFs(truncatedRomFs,0,image.size()-1,truncatedInfo));
     }
 
     std::cout << "volt_nx_test OK | " << timer.summary() << "\n";
