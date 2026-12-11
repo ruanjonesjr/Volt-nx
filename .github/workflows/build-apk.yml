@@ -3,7 +3,9 @@ name: Build VOLT-NX Debug APK
 on:
   push:
     branches: [ main, feature/android-game-screen-controls ]
-  pull_request:\n    branches: [ main ]\n  workflow_dispatch:
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
 
 jobs:
   build-debug-apk:
@@ -44,7 +46,7 @@ jobs:
       - name: Ensure local.properties points to SDK and NDK
         run: |
           SDK_ROOT="$HOME/android-sdk"
-          printf "sdk.dir=%s\nndk.dir=%s/ndk/27.0.12077973\n" "$SDK_ROOT" "$SDK_ROOT" > local.properties
+          printf "sdk.dir=%s\\nndk.dir=%s/ndk/27.0.12077973\\n" "$SDK_ROOT" "$SDK_ROOT" > local.properties
 
       - name: Build Debug APK
         run: |
