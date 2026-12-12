@@ -17,10 +17,15 @@ jobs:
         with:
           submodules: false
 
-      - name: Fetch pinned Yuzu source (without unavailable legacy externals)
+      - name: Fetch pinned Yuzu source and restore archived dependency mirrors
         run: |
           set -euo pipefail
-          git submodule update --init third_party/yuzu
+          # The original yuzu-emu organization URLs were removed. These public
+          # mirrors retain the historical dependency repositories and commits.
+          git config --global url.https://github.com/yuzu-mirror/.insteadOf https://github.com/yuzu-emu/
+          git config --global url.https://github.com/yuzu-mirror/dynarmic.git.insteadOf https://github.com/merryhime/dynarmic.git
+          git submodule sync --recursive
+          git submodule update --init --recursive third_party/yuzu
           test -f third_party/yuzu/CMakeLists.txt
           test -f third_party/yuzu/src/core/CMakeLists.txt
           test -f third_party/yuzu/src/video_core/CMakeLists.txt
@@ -29,7 +34,7 @@ jobs:
           expected="7ffac53c9e67fa18d067114a8eb3e77c74bba68f"
           test "$actual" = "$expected"
           echo "Pinned Yuzu revision verified: $actual"
-          echo "Yuzu source is fetched and verified; this job still builds the VOLT-NX shell, not the Yuzu core."
+          git -C third_party/yuzu submodule status --recursive
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
