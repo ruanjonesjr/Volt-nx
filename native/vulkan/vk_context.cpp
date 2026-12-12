@@ -234,7 +234,17 @@ bool VkContext::initializeMinimalTest() {
         dlclose(vkLib);
         return false;
     }
-    VkQueue graphicsQueue = VK_NULL_HANDLE;\n    api.vkGetDeviceQueue(device, graphicsQueueFamily, 0, &graphicsQueue);\n    if (graphicsQueue == VK_NULL_HANDLE) {\n        VK_LOGE("vkGetDeviceQueue retornou VK_NULL_HANDLE");\n        status = "vkGetDeviceQueue failed";\n        api.vkDestroyDevice(device, nullptr);\n        api.vkDestroyInstance(instance, nullptr);\n        dlclose(vkLib);\n        return false;\n    }\n    VK_LOGI("Passo 5 OK: VkDevice e VkQueue criadas na family %u", graphicsQueueFamily);
+    VkQueue graphicsQueue = VK_NULL_HANDLE;
+    api.vkGetDeviceQueue(device, graphicsQueueFamily, 0, &graphicsQueue);
+    if (graphicsQueue == VK_NULL_HANDLE) {
+        VK_LOGE("vkGetDeviceQueue retornou VK_NULL_HANDLE");
+        status = "vkGetDeviceQueue failed";
+        api.vkDestroyDevice(device, nullptr);
+        api.vkDestroyInstance(instance, nullptr);
+        dlclose(vkLib);
+        return false;
+    }
+    VK_LOGI("Passo 5 OK: VkDevice e VkQueue criadas na family %u", graphicsQueueFamily);
 
     vulkanAvailable = true;
     hasGraphicsQueue = true;
@@ -253,6 +263,7 @@ bool VkContext::initializeMinimalTest() {
 
     if (device_ == nullptr) device_ = device;
     else api.vkDestroyDevice(device, nullptr);
+    graphicsQueue_ = graphicsQueue;
 
     VK_LOGI("Teste minimo Vulkan concluido com sucesso!");
     return true;
