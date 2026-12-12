@@ -80,7 +80,11 @@ jobs:
           hash -r
           echo "Selected CMake: $(command -v cmake)"
           cmake --version
-          test "$(cmake --version | head -n 1)" = "cmake version 3.22.1"
+          cmake_version="$(cmake --version | head -n 1)"
+          case "$cmake_version" in
+            "cmake version 3.22.1"*) ;;
+            *) echo "CMake incompatível: $cmake_version"; exit 1 ;;
+          esac
           if ! cmake -S third_party/yuzu -B yuzu-android-build \
             -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
             -DANDROID_ABI=arm64-v8a \
