@@ -118,6 +118,12 @@ jobs:
               -print -exec tail -n 160 {} \; 2>/dev/null || true
             exit 1
           fi
+          ffmpeg_include="yuzu-android-build/externals/ffmpeg-android-v5.1.LTS-aarch64/include"
+          if [ ! -f "$ffmpeg_include/libavcodec/avcodec.h" ]; then
+            echo "FFmpeg Android headers missing after bundle extraction: $ffmpeg_include"
+            find yuzu-android-build/externals -maxdepth 5 -type f -name avcodec.h -print || true
+            exit 1
+          fi
           cmake --build yuzu-android-build --target yuzu-android --parallel 2
           mkdir -p android/jniLibs/arm64-v8a
           find yuzu-android-build -type f -name 'libyuzu-android.so' -exec cp {} android/jniLibs/arm64-v8a/ \;
