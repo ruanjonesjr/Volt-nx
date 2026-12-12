@@ -151,6 +151,7 @@ public class MainActivity extends Activity implements NativeLibrary.MainActivity
                 throw new IllegalStateException("Não foi possível criar o diretório interno do Yuzu");
             }
             yuzu.setAppDirectory(yuzuDirectory.getAbsolutePath());
+            yuzu.initializeGpuDriver(null, null, null, null);
             yuzu.initializeSystem(false);
             logView.setText("Núcleo Yuzu inicializado. Selecione um arquivo compatível.");
         } catch (Throwable error) {
