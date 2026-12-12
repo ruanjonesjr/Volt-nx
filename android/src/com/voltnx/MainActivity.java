@@ -12,7 +12,7 @@ import android.os.Looper;
 import android.view.MotionEvent;
 import android.view.Surface;
 import android.view.SurfaceHolder;
-import android.view.SurfaceView;
+import android.view.SurfaceView;\nimport org.yuzu.yuzu_emu.NativeLibrary;
 import android.view.View;
 import android.widget.Button;
 import android.widget.FrameLayout;
@@ -59,7 +59,7 @@ public class MainActivity extends Activity {
     private boolean autoRunOnRomLoad = true;
     private boolean showTouchControls = true;
     private boolean gameStarted = false;
-    private boolean running = false;
+    private boolean running = false;\n    private NativeLibrary yuzu;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -92,7 +92,7 @@ public class MainActivity extends Activity {
                 renderSurface(holder, "Tela " + width + "x" + height);
             }
             @Override public void surfaceDestroyed(SurfaceHolder holder) {
-                nativeSetSurface(null);
+                try { if (yuzu != null) yuzu.surfaceDestroyed(); } catch (Throwable ignored) {}\n                nativeSetSurface(null);
             }
         });
 
@@ -171,7 +171,7 @@ public class MainActivity extends Activity {
 
     private void stopGame() {
         if (gameStarted) {
-            try { nativeStopContinuousRom(); } catch (Throwable ignored) {}
+            try { if (yuzu != null) yuzu.stopEmulation(); } catch (Throwable ignored) {}\n            try { nativeStopContinuousRom(); } catch (Throwable ignored) {}
         }
         gameStarted = false;
         if (touchOverlay != null) touchOverlay.releaseAll();
