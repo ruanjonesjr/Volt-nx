@@ -45,7 +45,11 @@ add_library(volt_nx SHARED
     native/hle/volt_game_runner.cpp
 )
 target_include_directories(volt_nx PRIVATE ${VOLT_CORE_INCLUDES})
-target_link_libraries(volt_nx PRIVATE log dl)
+if(ANDROID)
+    target_link_libraries(volt_nx PRIVATE log dl android)
+else()
+    target_link_libraries(volt_nx PRIVATE log dl)
+endif()
 
 if(NOT ANDROID)
     add_executable(volt_nx_test
