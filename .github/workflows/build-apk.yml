@@ -2,7 +2,9 @@ name: Build VOLT-NX Debug APK
 
 on:
   push:
-    branches: [ main ]
+    branches: ["**"]
+  pull_request:
+    branches: ["main", "master", "develop"]
   workflow_dispatch:
 
 jobs:
@@ -19,36 +21,25 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Install Android SDK, NDK and CMake
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install NDK 27.0.12077973 and CMake 3.22.1
         run: |
-          set -e
-          SDK_ROOT="$HOME/android-sdk"
-          CMDLINE_DIR="$SDK_ROOT/cmdline-tools/latest"
-          CMDLINE_ZIP="/tmp/cmdline-tools.zip"
-
-          mkdir -p "$CMDLINE_DIR"
-          curl -fsSL "https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip" -o "$CMDLINE_ZIP"
-          unzip -q "$CMDLINE_ZIP" -d "$SDK_ROOT/cmdline-tools/tmp_extract"
-          mv "$SDK_ROOT/cmdline-tools/tmp_extract/cmdline-tools/"* "$CMDLINE_DIR/"
-          rm -rf "$SDK_ROOT/cmdline-tools/tmp_extract" "$CMDLINE_ZIP"
-
-          SDKMANAGER="$CMDLINE_DIR/bin/sdkmanager"
-          (yes || true) | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null
-          "$SDKMANAGER" --sdk_root="$SDK_ROOT" \
-            "platform-tools" \
-            "platforms;android-34" \
-            "build-tools;34.0.0" \
-            "ndk;27.0.12077973" \
-            "cmake;3.22.1"
+          sdkmanager --install "ndk;27.0.12077973" "cmake;3.22.1" "platform-tools" "platforms;android-34"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.0.12077973" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/27.0.12077973" >> "$GITHUB_ENV"
 
       - name: Ensure local.properties points to SDK and NDK
         run: |
-          SDK_ROOT="$HOME/android-sdk"
-          printf "sdk.dir=%s\nndk.dir=%s/ndk/27.0.12077973\n" "$SDK_ROOT" "$SDK_ROOT" > local.properties
+          cat << PROP > local.properties
+          sdk.dir=$ANDROID_HOME
+          ndk.dir=$ANDROID_HOME/ndk/27.0.12077973
+          PROP
 
       - name: Build Debug APK
         run: |
-          if [ -x ./gradlew ]; then
+          if [ -x "./gradlew" ]; then
             ./gradlew assembleDebug --stacktrace
           else
             gradle assembleDebug --stacktrace
@@ -59,3 +50,4 @@ jobs:
         with:
           name: volt-nx-debug-apk
           path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
