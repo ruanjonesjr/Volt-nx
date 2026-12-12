@@ -12,7 +12,8 @@ import android.os.Looper;
 import android.view.MotionEvent;
 import android.view.Surface;
 import android.view.SurfaceHolder;
-import android.view.SurfaceView;\nimport org.yuzu.yuzu_emu.NativeLibrary;
+import android.view.SurfaceView;
+import org.yuzu.yuzu_emu.NativeLibrary;
 import android.view.View;
 import android.widget.Button;
 import android.widget.FrameLayout;
@@ -59,7 +60,8 @@ public class MainActivity extends Activity {
     private boolean autoRunOnRomLoad = true;
     private boolean showTouchControls = true;
     private boolean gameStarted = false;
-    private boolean running = false;\n    private NativeLibrary yuzu;
+    private boolean running = false;
+    private NativeLibrary yuzu;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -85,14 +87,19 @@ public class MainActivity extends Activity {
         surfaceView.getHolder().addCallback(new SurfaceHolder.Callback() {
             @Override public void surfaceCreated(SurfaceHolder holder) {
                 nativeSetSurface(holder.getSurface());
+                try { if (yuzu != null) yuzu.surfaceChanged(holder.getSurface()); }
+                catch (Throwable error) { logView.setText("Falha ao conectar a superfície Yuzu: " + error.getMessage()); }
                 renderSurface(holder, "Pronto");
             }
             @Override public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
                 nativeSetSurface(holder.getSurface());
+                try { if (yuzu != null) yuzu.surfaceChanged(holder.getSurface()); }
+                catch (Throwable error) { logView.setText("Falha ao atualizar a superfície Yuzu: " + error.getMessage()); }
                 renderSurface(holder, "Tela " + width + "x" + height);
             }
             @Override public void surfaceDestroyed(SurfaceHolder holder) {
-                try { if (yuzu != null) yuzu.surfaceDestroyed(); } catch (Throwable ignored) {}\n                nativeSetSurface(null);
+                try { if (yuzu != null) yuzu.surfaceDestroyed(); } catch (Throwable ignored) {}
+                nativeSetSurface(null);
             }
         });
 
@@ -114,7 +121,8 @@ public class MainActivity extends Activity {
         config.setOnClickListener(v -> {
             autoRunOnRomLoad = !autoRunOnRomLoad;
             logView.setText("Início automático: " + (autoRunOnRomLoad ? "ligado" : "desligado")
-                + "\nControles na tela: " + (showTouchControls ? "ligados" : "desligados"));
+                + "
+Controles na tela: " + (showTouchControls ? "ligados" : "desligados"));
         });
         content.addView(config);
 
@@ -130,6 +138,20 @@ public class MainActivity extends Activity {
         touchOverlay.setVisibility(View.GONE);
         frame.addView(touchOverlay, new FrameLayout.LayoutParams(-1, -1));
         setContentView(frame);
+
+        try {
+            yuzu = new NativeLibrary();
+            File yuzuDirectory = new File(getFilesDir(), "yuzu");
+            if (!yuzuDirectory.exists() && !yuzuDirectory.mkdirs()) {
+                throw new IllegalStateException("Não foi possível criar o diretório interno do Yuzu");
+            }
+            yuzu.setAppDirectory(yuzuDirectory.getAbsolutePath());
+            yuzu.initializeSystem(false);
+            logView.setText("Núcleo Yuzu inicializado. Selecione um arquivo compatível.");
+        } catch (Throwable error) {
+            yuzu = null;
+            logView.setText("Núcleo Yuzu indisponível: " + error.getMessage());
+        }
     }
 
     private void chooseRom() {
@@ -162,8 +184,10 @@ public class MainActivity extends Activity {
             nativeStartContinuousRom(cachedRomPath);
             gameStarted = true;
             touchOverlay.setVisibility(showTouchControls ? View.VISIBLE : View.GONE);
-            logView.setText("Execução iniciada. Controles virtuais ativos.\n" + selectedRom
-                + "\n" + nativeGetContinuousStatus());
+            logView.setText("Execução iniciada. Controles virtuais ativos.
+" + selectedRom
+                + "
+" + nativeGetContinuousStatus());
         } catch (Throwable error) {
             logView.setText("Não foi possível iniciar o núcleo: " + error.getMessage());
         }
@@ -171,13 +195,15 @@ public class MainActivity extends Activity {
 
     private void stopGame() {
         if (gameStarted) {
-            try { if (yuzu != null) yuzu.stopEmulation(); } catch (Throwable ignored) {}\n            try { nativeStopContinuousRom(); } catch (Throwable ignored) {}
+            try { if (yuzu != null) yuzu.stopEmulation(); } catch (Throwable ignored) {}
+            try { nativeStopContinuousRom(); } catch (Throwable ignored) {}
         }
         gameStarted = false;
         if (touchOverlay != null) touchOverlay.releaseAll();
         if (touchOverlay != null) touchOverlay.setVisibility(View.GONE);
         if (surfaceView != null) renderSurface(surfaceView.getHolder(), "Parado");
-        if (logView != null) logView.setText("Execução parada.\n" + selectedRom);
+        if (logView != null) logView.setText("Execução parada.
+" + selectedRom);
     }
 
     @Override
@@ -193,7 +219,9 @@ public class MainActivity extends Activity {
         }
         cachedRomPath = copied;
         gameStarted = false;
-        logView.setText("Arquivo selecionado:\n" + selectedRom + "\n" + copied);
+        logView.setText("Arquivo selecionado:
+" + selectedRom + "
+" + copied);
         if (autoRunOnRomLoad) startGameIfReady();
     }
 
