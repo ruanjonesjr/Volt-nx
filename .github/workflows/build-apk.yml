@@ -74,7 +74,7 @@ jobs:
       - name: Configure and build the Yuzu Android core
         run: |
           set -euo pipefail
-          cmake -S third_party/yuzu -B yuzu-android-build \
+          if ! cmake -S third_party/yuzu -B yuzu-android-build \
             -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
             -DANDROID_ABI=arm64-v8a \
             -DANDROID_PLATFORM=android-30 \
@@ -87,7 +87,13 @@ jobs:
             -DYUZU_USE_BUNDLED_VCPKG=ON \
             -DYUZU_USE_BUNDLED_FFMPEG=ON \
             -DYUZU_DOWNLOAD_ANDROID_VVL=OFF \
-            -DYUZU_ENABLE_LTO=ON
+            -DYUZU_ENABLE_LTO=ON; then
+            echo "===== LZ4 AND VCPKG CONFIGURE LOGS ====="
+            find third_party/yuzu/externals/vcpkg/buildtrees/lz4 yuzu-android-build/vcpkg_installed/vcpkg -type f \
+              \( -name '*out.log' -o -name '*err.log' -o -name '*CMakeCache.txt.log' -o -name 'issue_body.md' \) \
+              -print -exec tail -n 160 {} \; 2>/dev/null || true
+            exit 1
+          fi
           cmake --build yuzu-android-build --target yuzu-android --parallel 2
           mkdir -p android/jniLibs/arm64-v8a
           find yuzu-android-build -type f -name 'libyuzu-android.so' -exec cp {} android/jniLibs/arm64-v8a/ \;
@@ -108,6 +114,16 @@ jobs:
           else
             gradle assembleDebug --stacktrace
           fi
+
+      - name: Upload build diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: volt-nx-build-diagnostics
+          path: |
+            third_party/yuzu/externals/vcpkg/buildtrees/lz4/
+            yuzu-android-build/vcpkg_installed/vcpkg/issue_body.md
+          if-no-files-found: ignore
 
       - name: Upload Debug APK artifact
         uses: actions/upload-artifact@v4
