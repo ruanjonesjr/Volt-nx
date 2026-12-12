@@ -1,5 +1,9 @@
 name: Build VOLT-NX Debug APK
 
+concurrency:
+  group: volt-nx-android-${{ github.ref }}
+  cancel-in-progress: true
+
 on:
   push:
     branches: ["**"]
@@ -25,7 +29,7 @@ jobs:
           git config --global url.https://github.com/yuzu-mirror/.insteadOf https://github.com/yuzu-emu/
           git config --global url.https://github.com/yuzu-mirror/dynarmic.git.insteadOf https://github.com/merryhime/dynarmic.git
           git submodule sync --recursive
-          git submodule update --init --recursive third_party/yuzu
+          git -c submodule.fetchJobs=8 submodule update --init --recursive --jobs 8 third_party/yuzu
           test -f third_party/yuzu/CMakeLists.txt
           test -f third_party/yuzu/src/core/CMakeLists.txt
           test -f third_party/yuzu/src/video_core/CMakeLists.txt
