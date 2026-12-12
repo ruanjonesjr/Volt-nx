@@ -34,8 +34,25 @@ public final class NativeLibrary {
         boolean exists(String path);
     }
 
+    private static boolean nativeLibraryLoaded;
+    private static String nativeLibraryLoadError = "";
+
     static {
-        System.loadLibrary("yuzu-android");
+        try {
+            System.loadLibrary("yuzu-android");
+            nativeLibraryLoaded = true;
+        } catch (UnsatisfiedLinkError | SecurityException error) {
+            nativeLibraryLoaded = false;
+            nativeLibraryLoadError = error.toString();
+        }
+    }
+
+    public static boolean isNativeLibraryLoaded() {
+        return nativeLibraryLoaded;
+    }
+
+    public static String getNativeLibraryLoadError() {
+        return nativeLibraryLoadError;
     }
 
     public native void setAppDirectory(String directory);
