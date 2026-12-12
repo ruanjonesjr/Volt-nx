@@ -161,6 +161,11 @@ Java_com_voltnx_MainActivity_nativeSetLeftStick(JNIEnv*, jobject, jfloat x, jflo
 }
 
 extern "C" JNIEXPORT void JNICALL
+Java_com_voltnx_MainActivity_nativeSetRightStick(JNIEnv*, jobject, jfloat x, jfloat y) {
+    voltTouchSetRightStick(static_cast<float>(x), static_cast<float>(y));
+}
+
+extern "C" JNIEXPORT void JNICALL
 Java_com_voltnx_MainActivity_nativeStartContinuousRom(JNIEnv* env, jobject, jstring jRomPath) {
     if (!jRomPath) return;
     const char* path = env->GetStringUTFChars(jRomPath, nullptr);
