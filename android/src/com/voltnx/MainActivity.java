@@ -11,6 +11,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.view.MotionEvent;
 import android.view.Surface;
+import android.os.ParcelFileDescriptor;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
 import org.yuzu.yuzu_emu.NativeLibrary;
@@ -25,7 +26,7 @@ import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
 
-public class MainActivity extends Activity {
+public class MainActivity extends Activity implements NativeLibrary.MainActivityBridge {
     private static volatile MainActivity activeActivity;
     private static final int PICK_ROM_CODE = 2001;
     private static final int BTN_A = 1 << 0, BTN_B = 1 << 1;
@@ -68,6 +69,7 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         activeActivity = this;
+        NativeLibrary.setActivityBridge(this);
 
         FrameLayout frame = new FrameLayout(this);
         frame.setBackgroundColor(Color.rgb(12, 14, 18));
@@ -204,6 +206,18 @@ public class MainActivity extends Activity {
         emulationThread.start();
     }
 
+    @Override
+    public ParcelFileDescriptor openContentUri(String path, String mode) throws Exception {
+        return getContentResolver().openFileDescriptor(Uri.parse(path), mode);
+    }
+
+    @Override
+    public boolean exists(String path) {
+        try (ParcelFileDescriptor fd = getContentResolver().openFileDescriptor(Uri.parse(path), "r")) {
+            return fd != null;
+        } catch (Exception ignored) { return false; }
+    }
+
     public static void onEmulationStarted() {
         MainActivity activity = activeActivity;
         if (activity != null) activity.uiHandler.post(() -> {
@@ -241,6 +255,7 @@ public class MainActivity extends Activity {
     protected void onDestroy() {
         stopGame();
         if (activeActivity == this) activeActivity = null;
+        NativeLibrary.setActivityBridge(null);
         super.onDestroy();
     }
 
