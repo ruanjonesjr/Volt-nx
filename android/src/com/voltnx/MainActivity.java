@@ -26,6 +26,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 
 public class MainActivity extends Activity {
+    private static volatile MainActivity activeActivity;
     private static final int PICK_ROM_CODE = 2001;
     private static final int BTN_A = 1 << 0, BTN_B = 1 << 1;
     private static final int BTN_X = 1 << 2, BTN_Y = 1 << 3;
@@ -66,6 +67,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        activeActivity = this;
 
         FrameLayout frame = new FrameLayout(this);
         frame.setBackgroundColor(Color.rgb(12, 14, 18));
@@ -183,15 +185,44 @@ public class MainActivity extends Activity {
             logView.setText("O núcleo Yuzu não foi carregado. A compilação precisa incluir libyuzu-android.so.");
             return;
         }
-        try {
-            yuzu.run(cachedRomPath, 0, true);
-            gameStarted = true;
-            touchOverlay.setVisibility(showTouchControls ? View.VISIBLE : View.GONE);
-            logView.setText("Solicitação de execução enviada ao núcleo Yuzu.\\n" + selectedRom);
-        } catch (Throwable error) {
-            gameStarted = false;
-            logView.setText("O núcleo Yuzu recusou iniciar o arquivo: " + error.getMessage());
-        }
+        final String romPath = cachedRomPath;
+        gameStarted = true;
+        touchOverlay.setVisibility(showTouchControls ? View.VISIBLE : View.GONE);
+        logView.setText("Iniciando o núcleo Yuzu em segundo plano...\\n" + selectedRom);
+        Thread emulationThread = new Thread(() -> {
+            try {
+                yuzu.run(romPath, 0, true);
+            } catch (Throwable error) {
+                uiHandler.post(() -> logView.setText("Falha ao executar no núcleo Yuzu: " + error.getMessage()));
+            } finally {
+                uiHandler.post(() -> {
+                    gameStarted = false;
+                    if (touchOverlay != null) touchOverlay.setVisibility(View.GONE);
+                });
+            }
+        }, "VOLT-NX-Yuzu");
+        emulationThread.start();
+    }
+
+    public static void onEmulationStarted() {
+        MainActivity activity = activeActivity;
+        if (activity != null) activity.uiHandler.post(() -> {
+            if (activity.logView != null) activity.logView.setText("Yuzu: emulação iniciada.\\n" + activity.selectedRom);
+        });
+    }
+
+    public static void onEmulationStopped(int status) {
+        MainActivity activity = activeActivity;
+        if (activity != null) activity.uiHandler.post(() -> {
+            if (activity.logView != null) activity.logView.setText("Yuzu encerrou a emulação (código " + status + ").");
+        });
+    }
+
+    public static void onProgramChanged(int programIndex) {
+        MainActivity activity = activeActivity;
+        if (activity != null) activity.uiHandler.post(() -> {
+            if (activity.logView != null) activity.logView.setText("Yuzu mudou para o programa " + programIndex + ".");
+        });
     }
 
     private void stopGame() {
@@ -204,6 +235,13 @@ public class MainActivity extends Activity {
         if (touchOverlay != null) touchOverlay.setVisibility(View.GONE);
         if (surfaceView != null) renderSurface(surfaceView.getHolder(), "Parado");
         if (logView != null) logView.setText("Execução parada.\\n" + selectedRom);
+    }
+
+    @Override
+    protected void onDestroy() {
+        stopGame();
+        if (activeActivity == this) activeActivity = null;
+        super.onDestroy();
     }
 
     @Override
