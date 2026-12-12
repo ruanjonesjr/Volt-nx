@@ -81,6 +81,12 @@ jobs:
       - name: Configure and build the Yuzu Android core
         run: |
           set -euo pipefail
+          # Yuzu downloads its Android FFmpeg bundle from the historical yuzu-emu
+          # organization. That URL is gone; use the verified public mirror.
+          sed -i 's|https://github.com/yuzu-emu/|https://github.com/yuzu-mirror/|g' third_party/yuzu/CMakeModules/DownloadExternals.cmake
+          grep -F 'set(package_base_url "https://github.com/yuzu-mirror/")' third_party/yuzu/CMakeModules/DownloadExternals.cmake
+          # Fail early if the Android FFmpeg archive is absent or incomplete.
+          test -s third_party/yuzu/externals/ffmpeg/ffmpeg/RELEASE
           # vcpkg invokes the CMake found on PATH for port builds. Force the
           # Android SDK CMake ahead of the runner's newer /usr/local/bin one.
           export PATH="$ANDROID_HOME/cmake/3.22.1/bin:/usr/bin:/bin:/usr/sbin:/sbin"
