@@ -45,6 +45,7 @@ public class MainActivity extends Activity {
     private native void nativeSetSurface(Surface surface);
     private native void nativeSetTouchButton(int buttonMask, boolean pressed);
     private native void nativeSetLeftStick(float x, float y);
+    private native void nativeSetRightStick(float x, float y);
     private native void nativeStartContinuousRom(String romPath);
     private native void nativeStopContinuousRom();
     private native String nativeGetContinuousStatus();
@@ -221,8 +222,8 @@ public class MainActivity extends Activity {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private int activeButtons = 0;
         private float stickX = 0f, stickY = 0f;
-        private int stickPointer = -1;
-        private float stickCenterX, stickCenterY, stickRadius;
+        private float rightStickX = 0f, rightStickY = 0f;
+        private int stickPointer = -1, rightStickPointer = -1;
 
         TouchOverlay() {
             super(MainActivity.this);
@@ -257,22 +258,32 @@ public class MainActivity extends Activity {
 
         private void updateTouches(MotionEvent event, int skipIndex) {
             int newMask = 0;
-            float newX = 0f, newY = 0f;
-            int newStickPointer = -1;
-            float cx = getWidth() * .17f, cy = getHeight() * .73f;
-            float radius = Math.min(getWidth(), getHeight()) * .15f;
+            float newX = 0f, newY = 0f, newRightX = 0f, newRightY = 0f;
+            int newStickPointer = -1, newRightStickPointer = -1;
+            float leftCx = getWidth() * .17f, leftCy = getHeight() * .73f;
+            float leftRadius = Math.min(getWidth(), getHeight()) * .15f;
+            float rightCx = getWidth() * .84f, rightCy = getHeight() * .43f;
+            float rightRadius = Math.min(getWidth(), getHeight()) * .105f;
             for (int i = 0; i < event.getPointerCount(); i++) {
                 if (i == skipIndex) continue;
                 float x = event.getX(i), y = event.getY(i);
                 int id = event.getPointerId(i);
-                if (inside(x, y, cx, cy, radius * 1.45f)) {
-                    float nx = (x - cx) / radius;
-                    float ny = (y - cy) / radius;
+                if (inside(x, y, leftCx, leftCy, leftRadius * 1.45f)) {
+                    float nx = (x - leftCx) / leftRadius;
+                    float ny = (y - leftCy) / leftRadius;
                     float length = (float)Math.sqrt(nx * nx + ny * ny);
                     if (length > 1f) { nx /= length; ny /= length; }
                     newX = nx;
                     newY = ny;
                     newStickPointer = id;
+                } else if (inside(x, y, rightCx, rightCy, rightRadius * 1.55f)) {
+                    float nx = (x - rightCx) / rightRadius;
+                    float ny = (y - rightCy) / rightRadius;
+                    float length = (float)Math.sqrt(nx * nx + ny * ny);
+                    if (length > 1f) { nx /= length; ny /= length; }
+                    newRightX = nx;
+                    newRightY = ny;
+                    newRightStickPointer = id;
                 } else {
                     newMask |= buttonAt(x, y);
                 }
@@ -285,8 +296,12 @@ public class MainActivity extends Activity {
             activeButtons = newMask;
             stickX = newX;
             stickY = newY;
+            rightStickX = newRightX;
+            rightStickY = newRightY;
             stickPointer = newStickPointer;
+            rightStickPointer = newRightStickPointer;
             nativeSetLeftStick(stickX, stickY);
+            nativeSetRightStick(rightStickX, rightStickY);
             invalidate();
         }
 
@@ -296,9 +311,10 @@ public class MainActivity extends Activity {
                 if ((activeButtons & mask) != 0) nativeSetTouchButton(mask, false);
             }
             activeButtons = 0;
-            stickX = stickY = 0f;
-            stickPointer = -1;
+            stickX = stickY = rightStickX = rightStickY = 0f;
+            stickPointer = rightStickPointer = -1;
             nativeSetLeftStick(0f, 0f);
+            nativeSetRightStick(0f, 0f);
             invalidate();
         }
 
@@ -340,6 +356,12 @@ public class MainActivity extends Activity {
             canvas.drawCircle(cx,cy,sr,paint);
             paint.setStyle(Paint.Style.FILL);
             canvas.drawCircle(cx+stickX*sr,cy+stickY*sr,sr*.42f,paint);
+            float rcx=w*.84f, rcy=h*.43f, rsr=Math.min(w,h)*.105f;
+            paint.setColor(Color.argb(100, 210, 220, 235));
+            paint.setStyle(Paint.Style.STROKE);
+            canvas.drawCircle(rcx,rcy,rsr,paint);
+            paint.setStyle(Paint.Style.FILL);
+            canvas.drawCircle(rcx+rightStickX*rsr,rcy+rightStickY*rsr,rsr*.42f,paint);
             circle(canvas,w*.865f,h*.70f,r,"A",(activeButtons&BTN_A)!=0);
             circle(canvas,w*.785f,h*.78f,r,"B",(activeButtons&BTN_B)!=0);
             circle(canvas,w*.785f,h*.62f,r,"X",(activeButtons&BTN_X)!=0);
