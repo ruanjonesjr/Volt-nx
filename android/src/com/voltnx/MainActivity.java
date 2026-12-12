@@ -509,7 +509,17 @@ public class MainActivity extends Activity implements NativeLibrary.MainActivity
 
     @Override protected void onPause() {
         if (touchOverlay != null) touchOverlay.releaseAll();
+        try {
+            if (yuzu != null && yuzu.isRunning() && !yuzu.isPaused()) yuzu.pauseEmulation();
+        } catch (Throwable ignored) {}
         super.onPause();
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        try {
+            if (yuzu != null && yuzu.isRunning() && yuzu.isPaused()) yuzu.unpauseEmulation();
+        } catch (Throwable ignored) {}
     }
 
     @Override protected void onDestroy() {
