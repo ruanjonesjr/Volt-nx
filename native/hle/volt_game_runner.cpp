@@ -160,6 +160,7 @@ void runnerLoop() {
         const VoltTouchState input = voltTouchSnapshot();
         hid.setButtons(toHidButtonMask(input.buttonsMask));
         hid.setLeftStick(toStickAxis(input.leftStickX), toStickAxis(-input.leftStickY));
+        hid.setRightStick(toStickAxis(input.rightStickX), toStickAxis(-input.rightStickY));
 
         const uint64_t f = g_frameCount.fetch_add(1) + 1;
         if (loaded && !guestHalted) {
@@ -188,14 +189,14 @@ void runnerLoop() {
         if (f % 15 == 0 || f == 1) {
             char line[768];
             std::snprintf(line, sizeof(line),
-                "Fmt=%s (%s) | Entry=%s (%zu B, loaded=%s) | Frame=%llu | Stop=%s | Steps=%llu | SVC=%llu (last=0x%X, res=0x%X) | Btn=0x%X | Stick=(%d,%d) | %s",
+                "Fmt=%s (%s) | Entry=%s (%zu B, loaded=%s) | Frame=%llu | Stop=%s | Steps=%llu | SVC=%llu (last=0x%X, res=0x%X) | Btn=0x%X | LStick=(%d,%d) | RStick=(%d,%d) | %s",
                 rom.format.c_str(), formatSizeHuman(rom.sizeBytes).c_str(),
                 entryName.empty() ? "none" : entryName.c_str(), loadedBytes,
                 loaded ? "yes" : "no", static_cast<unsigned long long>(f), lastStop,
                 static_cast<unsigned long long>(totalStepsAll), static_cast<unsigned long long>(totalSvcsAll),
                 static_cast<unsigned int>(lastSvcImm), static_cast<unsigned int>(lastSvcRes),
-                static_cast<unsigned int>(input.buttonsMask), toStickAxis(input.leftStickX),
-                toStickAxis(-input.leftStickY), vkContext.summary().c_str());
+                static_cast<unsigned int>(input.buttonsMask), toStickAxis(input.leftStickX), toStickAxis(-input.leftStickY),
+                toStickAxis(input.rightStickX), toStickAxis(-input.rightStickY), vkContext.summary().c_str());
             setStatusSafe(line);
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(16));
