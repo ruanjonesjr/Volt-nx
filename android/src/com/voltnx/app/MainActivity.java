@@ -202,7 +202,11 @@ public class MainActivity extends Activity {
         root.addView(consoleScroll);
 
         final Runnable executeCore = () -> {
-            if (autoRunRomEnabled && target != null && !target.isEmpty()) { startContinuousRomNow(target); }
+            if (autoRunRomEnabled && romPathInput != null) {
+                String p = romPathInput.getText().toString().trim();
+                if (!p.isEmpty()) startContinuousRomNow(p);
+            }
+
             String target = romPathInput.getText().toString().trim();
             if (nativeLoadError != null) {
                 consoleView.setText("[FALHA NATIVA]\n" + nativeLoadError);
