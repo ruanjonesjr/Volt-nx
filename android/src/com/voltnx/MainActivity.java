@@ -26,6 +26,7 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.util.HashSet;
 
 public class MainActivity extends Activity implements NativeLibrary.MainActivityBridge {
     private static volatile MainActivity activeActivity;
@@ -304,6 +305,7 @@ public class MainActivity extends Activity implements NativeLibrary.MainActivity
         private float stickX = 0f, stickY = 0f;
         private float rightStickX = 0f, rightStickY = 0f;
         private int stickPointer = -1, rightStickPointer = -1;
+        private final HashSet<Integer> screenPointers = new HashSet<>();
 
         TouchOverlay() {
             super(MainActivity.this);
@@ -358,6 +360,7 @@ public class MainActivity extends Activity implements NativeLibrary.MainActivity
 
         private void updateTouches(MotionEvent event, int skipIndex) {
             int newMask = 0;
+            HashSet<Integer> newScreenPointers = new HashSet<>();
             float newX = 0f, newY = 0f, newRightX = 0f, newRightY = 0f;
             int newStickPointer = -1, newRightStickPointer = -1;
             float leftCx = getWidth() * .17f, leftCy = getHeight() * .73f;
@@ -385,9 +388,23 @@ public class MainActivity extends Activity implements NativeLibrary.MainActivity
                     newRightY = ny;
                     newRightStickPointer = id;
                 } else {
-                    newMask |= buttonAt(x, y);
+                    int button = buttonAt(x, y);
+                    if (button != 0) {
+                        newMask |= button;
+                    } else {
+                        newScreenPointers.add(id);
+                        float nx = getWidth() == 0 ? 0f : x / getWidth();
+                        float ny = getHeight() == 0 ? 0f : y / getHeight();
+                        if (screenPointers.contains(id)) NativeInput.onTouchMoved(id, nx, ny);
+                        else NativeInput.onTouchPressed(id, nx, ny);
+                    }
                 }
             }
+            for (int oldId : screenPointers) {
+                if (!newScreenPointers.contains(oldId)) NativeInput.onTouchReleased(oldId);
+            }
+            screenPointers.clear();
+            screenPointers.addAll(newScreenPointers);
             int changed = activeButtons ^ newMask;
             for (int bit = 0; bit < 14; bit++) {
                 int mask = 1 << bit;
@@ -412,6 +429,8 @@ public class MainActivity extends Activity implements NativeLibrary.MainActivity
         }
 
         void releaseAll() {
+            for (int id : screenPointers) NativeInput.onTouchReleased(id);
+            screenPointers.clear();
             for (int bit = 0; bit < 14; bit++) {
                 int mask = 1 << bit;
                 if ((activeButtons & mask) != 0) {
