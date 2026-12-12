@@ -15,6 +15,7 @@ import android.os.ParcelFileDescriptor;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
 import org.yuzu.yuzu_emu.NativeLibrary;
+import org.yuzu.yuzu_emu.features.input.NativeInput;
 import android.view.View;
 import android.widget.Button;
 import android.widget.FrameLayout;
@@ -335,6 +336,26 @@ public class MainActivity extends Activity implements NativeLibrary.MainActivity
             return 0;
         }
 
+        private int yuzuButtonId(int mask) {
+            switch (mask) {
+                case BTN_A: return 0;
+                case BTN_B: return 1;
+                case BTN_X: return 2;
+                case BTN_Y: return 3;
+                case BTN_L: return 6;
+                case BTN_R: return 7;
+                case BTN_ZL: return 8;
+                case BTN_ZR: return 9;
+                case BTN_PLUS: return 10;
+                case BTN_MINUS: return 11;
+                case BTN_LEFT: return 12;
+                case BTN_UP: return 13;
+                case BTN_RIGHT: return 14;
+                case BTN_DOWN: return 15;
+                default: return 0;
+            }
+        }
+
         private void updateTouches(MotionEvent event, int skipIndex) {
             int newMask = 0;
             float newX = 0f, newY = 0f, newRightX = 0f, newRightY = 0f;
@@ -370,7 +391,11 @@ public class MainActivity extends Activity implements NativeLibrary.MainActivity
             int changed = activeButtons ^ newMask;
             for (int bit = 0; bit < 14; bit++) {
                 int mask = 1 << bit;
-                if ((changed & mask) != 0) nativeSetTouchButton(mask, (newMask & mask) != 0);
+                if ((changed & mask) != 0) {
+                    boolean pressed = (newMask & mask) != 0;
+                    nativeSetTouchButton(mask, pressed);
+                    NativeInput.onOverlayButtonEventImpl(0, yuzuButtonId(mask), pressed ? 1 : 0);
+                }
             }
             activeButtons = newMask;
             stickX = newX;
@@ -381,19 +406,26 @@ public class MainActivity extends Activity implements NativeLibrary.MainActivity
             rightStickPointer = newRightStickPointer;
             nativeSetLeftStick(stickX, stickY);
             nativeSetRightStick(rightStickX, rightStickY);
+            NativeInput.onOverlayJoystickEventImpl(0, 0, stickX, stickY);
+            NativeInput.onOverlayJoystickEventImpl(0, 1, rightStickX, rightStickY);
             invalidate();
         }
 
         void releaseAll() {
             for (int bit = 0; bit < 14; bit++) {
                 int mask = 1 << bit;
-                if ((activeButtons & mask) != 0) nativeSetTouchButton(mask, false);
+                if ((activeButtons & mask) != 0) {
+                    nativeSetTouchButton(mask, false);
+                    NativeInput.onOverlayButtonEventImpl(0, yuzuButtonId(mask), 0);
+                }
             }
             activeButtons = 0;
             stickX = stickY = rightStickX = rightStickY = 0f;
             stickPointer = rightStickPointer = -1;
             nativeSetLeftStick(0f, 0f);
             nativeSetRightStick(0f, 0f);
+            NativeInput.onOverlayJoystickEventImpl(0, 0, 0f, 0f);
+            NativeInput.onOverlayJoystickEventImpl(0, 1, 0f, 0f);
             invalidate();
         }
 
