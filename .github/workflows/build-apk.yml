@@ -25,7 +25,7 @@ jobs:
           test -f third_party/yuzu/src/core/CMakeLists.txt
           test -f third_party/yuzu/src/video_core/CMakeLists.txt
           test -f third_party/yuzu/src/android/app/src/main/jni/CMakeLists.txt
-          echo "Pinned Yuzu core, video, and Android JNI source are present."
+          actual="$(git -C third_party/yuzu rev-parse HEAD)"\n          expected="7ffac53c9e67fa18d067114a8eb3e77c74bba68f"\n          test "$actual" = "$expected"\n          echo "Pinned Yuzu revision verified: $actual"\n          echo "Yuzu source is fetched and verified; this job still builds the VOLT-NX shell, not the Yuzu core."
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -39,11 +39,11 @@ jobs:
           packages: "platform-tools"
           cache: true
 
-      - name: Install NDK 27.0.12077973 and CMake 3.22.1
+      - name: Install NDK 26.1.10909125 and CMake 3.22.1
         run: |
           set -e
           for attempt in 1 2 3; do
-            if yes | sdkmanager --licenses >/dev/null 2>&1 && sdkmanager --install "platforms;android-34" "build-tools;34.0.0" "ndk;27.0.12077973" "cmake;3.22.1"; then
+            if yes | sdkmanager --licenses >/dev/null 2>&1 && sdkmanager --install "platforms;android-34" "build-tools;34.0.0" "ndk;26.1.10909125" "cmake;3.22.1"; then
               break
             fi
             echo "Tentativa $attempt de sdkmanager falhou, tentando novamente..."
@@ -52,14 +52,14 @@ jobs:
               exit 1
             fi
           done
-          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.0.12077973" >> "$GITHUB_ENV"
-          echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/27.0.12077973" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/26.1.10909125" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/26.1.10909125" >> "$GITHUB_ENV"
 
       - name: Ensure local.properties points to SDK and NDK
         run: |
           cat << PROP > local.properties
           sdk.dir=$ANDROID_HOME
-          ndk.dir=$ANDROID_HOME/ndk/27.0.12077973
+          ndk.dir=$ANDROID_HOME/ndk/26.1.10909125
           PROP
 
       - name: Build Debug APK
