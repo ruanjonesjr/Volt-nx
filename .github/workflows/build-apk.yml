@@ -25,7 +25,11 @@ jobs:
           test -f third_party/yuzu/src/core/CMakeLists.txt
           test -f third_party/yuzu/src/video_core/CMakeLists.txt
           test -f third_party/yuzu/src/android/app/src/main/jni/CMakeLists.txt
-          actual="$(git -C third_party/yuzu rev-parse HEAD)"\n          expected="7ffac53c9e67fa18d067114a8eb3e77c74bba68f"\n          test "$actual" = "$expected"\n          echo "Pinned Yuzu revision verified: $actual"\n          echo "Yuzu source is fetched and verified; this job still builds the VOLT-NX shell, not the Yuzu core."
+          actual="$(git -C third_party/yuzu rev-parse HEAD)"
+          expected="7ffac53c9e67fa18d067114a8eb3e77c74bba68f"
+          test "$actual" = "$expected"
+          echo "Pinned Yuzu revision verified: $actual"
+          echo "Yuzu source is fetched and verified; this job still builds the VOLT-NX shell, not the Yuzu core."
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
