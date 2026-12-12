@@ -40,6 +40,7 @@ public final class NativeLibrary {
 
     public native void setAppDirectory(String directory);
     public native void initializeSystem(boolean reload);
+    public native void initializeGpuDriver(String hookLibDir, String customDriverDir, String customDriverName, String fileRedirectDir);
     public native void run(String path, int programIndex, boolean frontendInitiated);
     public native void surfaceChanged(Surface surface);
     public native void surfaceDestroyed();
