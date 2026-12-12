@@ -221,21 +221,24 @@ public class MainActivity extends Activity implements NativeLibrary.MainActivity
         } catch (Exception ignored) { return false; }
     }
 
-    public static void onEmulationStarted() {
+    @Override
+    public void onEmulationStarted() {
         MainActivity activity = activeActivity;
         if (activity != null) activity.uiHandler.post(() -> {
             if (activity.logView != null) activity.logView.setText("Yuzu: emulação iniciada.\\n" + activity.selectedRom);
         });
     }
 
-    public static void onEmulationStopped(int status) {
+    @Override
+    public void onEmulationStopped(int status) {
         MainActivity activity = activeActivity;
         if (activity != null) activity.uiHandler.post(() -> {
             if (activity.logView != null) activity.logView.setText("Yuzu encerrou a emulação (código " + status + ").");
         });
     }
 
-    public static void onProgramChanged(int programIndex) {
+    @Override
+    public void onProgramChanged(int programIndex) {
         MainActivity activity = activeActivity;
         if (activity != null) activity.uiHandler.post(() -> {
             if (activity.logView != null) activity.logView.setText("Yuzu mudou para o programa " + programIndex + ".");
@@ -520,10 +523,5 @@ public class MainActivity extends Activity implements NativeLibrary.MainActivity
         try {
             if (yuzu != null && yuzu.isRunning() && yuzu.isPaused()) yuzu.unpauseEmulation();
         } catch (Throwable ignored) {}
-    }
-
-    @Override protected void onDestroy() {
-        stopGame();
-        super.onDestroy();
     }
 }
