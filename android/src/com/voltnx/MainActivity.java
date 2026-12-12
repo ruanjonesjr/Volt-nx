@@ -121,8 +121,7 @@ public class MainActivity extends Activity {
         config.setOnClickListener(v -> {
             autoRunOnRomLoad = !autoRunOnRomLoad;
             logView.setText("Início automático: " + (autoRunOnRomLoad ? "ligado" : "desligado")
-                + "
-Controles na tela: " + (showTouchControls ? "ligados" : "desligados"));
+                + "\\nControles na tela: " + (showTouchControls ? "ligados" : "desligados"));
         });
         content.addView(config);
 
@@ -180,16 +179,18 @@ Controles na tela: " + (showTouchControls ? "ligados" : "desligados"));
 
     private void startGameIfReady() {
         if (cachedRomPath.isEmpty() || gameStarted) return;
+        if (yuzu == null) {
+            logView.setText("O núcleo Yuzu não foi carregado. A compilação precisa incluir libyuzu-android.so.");
+            return;
+        }
         try {
-            nativeStartContinuousRom(cachedRomPath);
+            yuzu.run(cachedRomPath, 0, true);
             gameStarted = true;
             touchOverlay.setVisibility(showTouchControls ? View.VISIBLE : View.GONE);
-            logView.setText("Execução iniciada. Controles virtuais ativos.
-" + selectedRom
-                + "
-" + nativeGetContinuousStatus());
+            logView.setText("Solicitação de execução enviada ao núcleo Yuzu.\\n" + selectedRom);
         } catch (Throwable error) {
-            logView.setText("Não foi possível iniciar o núcleo: " + error.getMessage());
+            gameStarted = false;
+            logView.setText("O núcleo Yuzu recusou iniciar o arquivo: " + error.getMessage());
         }
     }
 
@@ -202,8 +203,7 @@ Controles na tela: " + (showTouchControls ? "ligados" : "desligados"));
         if (touchOverlay != null) touchOverlay.releaseAll();
         if (touchOverlay != null) touchOverlay.setVisibility(View.GONE);
         if (surfaceView != null) renderSurface(surfaceView.getHolder(), "Parado");
-        if (logView != null) logView.setText("Execução parada.
-" + selectedRom);
+        if (logView != null) logView.setText("Execução parada.\\n" + selectedRom);
     }
 
     @Override
@@ -219,9 +219,7 @@ Controles na tela: " + (showTouchControls ? "ligados" : "desligados"));
         }
         cachedRomPath = copied;
         gameStarted = false;
-        logView.setText("Arquivo selecionado:
-" + selectedRom + "
-" + copied);
+        logView.setText("Arquivo selecionado:\\n" + selectedRom + "\\n" + copied);
         if (autoRunOnRomLoad) startGameIfReady();
     }
 
