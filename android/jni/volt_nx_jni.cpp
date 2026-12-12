@@ -1,3 +1,4 @@
+#include "volt_game_runner.h"
 #include "volt_touch_input.h"
 #include <dlfcn.h>
 #include <jni.h>
@@ -153,15 +154,46 @@ Java_com_voltnx_MainActivity_nativeSetSurface(JNIEnv* env, jobject, jobject surf
 extern "C" {
 
 JNIEXPORT void JNICALL
-Java_com_voltnx_emulator_MainActivity_nativeSetTouchButton(
+Java_com_voltnx_app_MainActivity_nativeSetTouchButton(
     JNIEnv* /*env*/, jobject /*thiz*/, jint buttonMask, jboolean pressed) {
     voltTouchSetButton(static_cast<uint32_t>(buttonMask), pressed == JNI_TRUE);
 }
 
 JNIEXPORT void JNICALL
-Java_com_voltnx_emulator_MainActivity_nativeSetLeftStick(
+Java_com_voltnx_app_MainActivity_nativeSetLeftStick(
     JNIEnv* /*env*/, jobject /*thiz*/, jfloat x, jfloat y) {
     voltTouchSetLeftStick(static_cast<float>(x), static_cast<float>(y));
+}
+
+} // extern "C"
+
+extern "C" {
+
+JNIEXPORT void JNICALL
+Java_com_voltnx_app_MainActivity_nativeStartContinuousRom(
+    JNIEnv* env, jobject /*thiz*/, jstring jRomPath) {
+    if (!jRomPath) return;
+    const char* cPath = env->GetStringUTFChars(jRomPath, nullptr);
+    if (cPath) {
+        VoltTouchState t = voltTouchSnapshot();
+        g_hid.setButtons(t.buttons);
+        voltGameStart(std::string(cPath), nullptr);
+        env->ReleaseStringUTFChars(jRomPath, cPath);
+    }
+}
+
+JNIEXPORT void JNICALL
+Java_com_voltnx_app_MainActivity_nativeStopContinuousRom(
+    JNIEnv* /*env*/, jobject /*thiz*/) {
+    voltGameStop();
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_voltnx_app_MainActivity_nativeGetContinuousStatus(
+    JNIEnv* env, jobject /*thiz*/) {
+    VoltTouchState t = voltTouchSnapshot();
+    g_hid.setButtons(t.buttons);
+    return env->NewStringUTF(voltGameStatusText().c_str());
 }
 
 } // extern "C"

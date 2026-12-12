@@ -202,6 +202,7 @@ public class MainActivity extends Activity {
         root.addView(consoleScroll);
 
         final Runnable executeCore = () -> {
+            if (autoRunRomEnabled && target != null && !target.isEmpty()) { startContinuousRomNow(target); }
             String target = romPathInput.getText().toString().trim();
             if (nativeLoadError != null) {
                 consoleView.setText("[FALHA NATIVA]\n" + nativeLoadError);
@@ -231,4 +232,39 @@ public class MainActivity extends Activity {
         consoleView.setText("VOLT-NX pronto para inspeção de ROM e núcleo.\nEscolha ou digite o caminho do arquivo e toque em 'Iniciar Teste'.");
         setContentView(root);
     }
+
+    private final android.os.Handler continuousUiHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private boolean autoRunRomEnabled = true;
+    private boolean continuousPollActive = false;
+
+    private final Runnable continuousStatusPoll = new Runnable() {
+        @Override
+        public void run() {
+            if (!continuousPollActive) return;
+            try {
+                if (nativeLoadError == null && consoleView != null) {
+                    String st = nativeGetContinuousStatus();
+                    if (st != null && !st.isEmpty()) {
+                        consoleView.setText(st);
+                    }
+                }
+            } catch (Throwable ignored) {}
+            continuousUiHandler.postDelayed(this, 250L);
+        }
+    };
+
+    private void startContinuousRomNow(String romPath) {
+        if (nativeLoadError != null || romPath == null || romPath.trim().isEmpty()) return;
+        try {
+            nativeStartContinuousRom(romPath.trim());
+            continuousPollActive = true;
+            continuousUiHandler.removeCallbacks(continuousStatusPoll);
+            continuousUiHandler.post(continuousStatusPoll);
+        } catch (Throwable t) {
+            if (consoleView != null) {
+                consoleView.setText("[ERRO CONTINUO]\n" + t.getClass().getSimpleName() + ": " + t.getMessage());
+            }
+        }
+    }
+
 }

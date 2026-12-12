@@ -42,6 +42,7 @@ add_library(volt_nx SHARED
     ${VOLT_CORE_SOURCES}
     android/jni/volt_nx_jni.cpp
     native/hle/volt_touch_input.cpp
+    native/hle/volt_game_runner.cpp
 )
 target_include_directories(volt_nx PRIVATE ${VOLT_CORE_INCLUDES})
 target_link_libraries(volt_nx PRIVATE log dl)
