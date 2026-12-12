@@ -8,4 +8,4 @@ Initialize it with:
 git submodule update --init --recursive
 ```
 
-Yuzu is GPL-3.0-or-later. Preserve its `LICENSE.txt`, copyright notices, and corresponding source notices when distributing modified binaries or source. This pin is source vendoring only: VOLT-NX still needs explicit build-system integration, Android adaptation, and runtime testing before any Yuzu subsystem can be called integrated or functional.
+Yuzu contains components with different SPDX terms: the core tree includes GPL-2.0-or-later files, while the Android frontend JNI files include GPL-3.0-or-later files. Preserve each file's SPDX/copyright notices, the upstream `LICENSE.txt`, and all applicable license texts when modifying or distributing source or binaries. This pin is source vendoring only: VOLT-NX still needs explicit build-system integration, Android adaptation, and runtime testing before any Yuzu subsystem can be called integrated or functional.
