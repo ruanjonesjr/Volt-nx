@@ -1,28 +1,35 @@
 #include "volt_touch_input.h"
+#include <algorithm>
+#include <cmath>
 #include <mutex>
 
 namespace {
 std::mutex g_touchMutex;
 VoltTouchState g_touchState;
-} // namespace
+}
 
 void voltTouchSetButton(uint32_t buttonMask, bool pressed) {
     std::lock_guard<std::mutex> lock(g_touchMutex);
-    if (pressed) {
-        g_touchState.buttonsMask |= buttonMask;
-    } else {
-        g_touchState.buttonsMask &= ~buttonMask;
-    }
+    if (pressed) g_touchState.buttonsMask |= buttonMask;
+    else g_touchState.buttonsMask &= ~buttonMask;
 }
 
 void voltTouchSetLeftStick(float x, float y) {
-    if (x < -1.0f) x = -1.0f;
-    if (x >  1.0f) x =  1.0f;
-    if (y < -1.0f) y = -1.0f;
-    if (y >  1.0f) y =  1.0f;
+    if (!std::isfinite(x)) x = 0.0f;
+    if (!std::isfinite(y)) y = 0.0f;
+    const float magnitude = std::sqrt(x * x + y * y);
+    if (magnitude > 1.0f) {
+        x /= magnitude;
+        y /= magnitude;
+    }
     std::lock_guard<std::mutex> lock(g_touchMutex);
-    g_touchState.leftStickX = x;
-    g_touchState.leftStickY = y;
+    g_touchState.leftStickX = std::clamp(x, -1.0f, 1.0f);
+    g_touchState.leftStickY = std::clamp(y, -1.0f, 1.0f);
+}
+
+void voltTouchReset() {
+    std::lock_guard<std::mutex> lock(g_touchMutex);
+    g_touchState = VoltTouchState{};
 }
 
 VoltTouchState voltTouchSnapshot() {

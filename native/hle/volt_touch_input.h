@@ -12,6 +12,10 @@ enum VoltButton : uint32_t {
     VOLT_BTN_DPAD_RIGHT = 1u << 7,
     VOLT_BTN_PLUS       = 1u << 8,
     VOLT_BTN_MINUS      = 1u << 9,
+    VOLT_BTN_L          = 1u << 10,
+    VOLT_BTN_R          = 1u << 11,
+    VOLT_BTN_ZL         = 1u << 12,
+    VOLT_BTN_ZR         = 1u << 13,
 };
 
 struct VoltTouchState {
@@ -22,4 +26,5 @@ struct VoltTouchState {
 
 void voltTouchSetButton(uint32_t buttonMask, bool pressed);
 void voltTouchSetLeftStick(float x, float y);
+void voltTouchReset();
 VoltTouchState voltTouchSnapshot();

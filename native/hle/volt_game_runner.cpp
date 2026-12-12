@@ -20,6 +20,7 @@
 #include <android/native_window.h>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <mutex>
@@ -43,14 +44,40 @@ constexpr uint64_t kDefaultStackAddr = 0x00800000ULL;
 constexpr uint64_t kStepsPerTick = 4000ULL;
 constexpr uint64_t kTicksPerStep = 10ULL;
 
+uint64_t toHidButtonMask(uint32_t mask) {
+    uint64_t out = 0;
+    if (mask & VOLT_BTN_A) out |= HID_BTN_A;
+    if (mask & VOLT_BTN_B) out |= HID_BTN_B;
+    if (mask & VOLT_BTN_X) out |= HID_BTN_X;
+    if (mask & VOLT_BTN_Y) out |= HID_BTN_Y;
+    if (mask & VOLT_BTN_L) out |= HID_BTN_L;
+    if (mask & VOLT_BTN_R) out |= HID_BTN_R;
+    if (mask & VOLT_BTN_ZL) out |= HID_BTN_ZL;
+    if (mask & VOLT_BTN_ZR) out |= HID_BTN_ZR;
+    if (mask & VOLT_BTN_PLUS) out |= HID_BTN_PLUS;
+    if (mask & VOLT_BTN_MINUS) out |= HID_BTN_MINUS;
+    if (mask & VOLT_BTN_DPAD_LEFT) out |= HID_BTN_LEFT;
+    if (mask & VOLT_BTN_DPAD_UP) out |= HID_BTN_UP;
+    if (mask & VOLT_BTN_DPAD_RIGHT) out |= HID_BTN_RIGHT;
+    if (mask & VOLT_BTN_DPAD_DOWN) out |= HID_BTN_DOWN;
+    return out;
+}
+
+int32_t toStickAxis(float value) {
+    if (!std::isfinite(value)) return 0;
+    if (value < -1.0f) value = -1.0f;
+    if (value > 1.0f) value = 1.0f;
+    return static_cast<int32_t>(value * 32767.0f);
+}
+
 const char* stopReasonName(EmulatorStopReason reason) {
     switch (reason) {
-        case EmulatorStopReason::BudgetExhausted:    return "BudgetExhausted";
-        case EmulatorStopReason::ExitedByGuest:      return "ExitedByGuest";
-        case EmulatorStopReason::UnhandledSvc:       return "UnhandledSvc";
+        case EmulatorStopReason::BudgetExhausted: return "BudgetExhausted";
+        case EmulatorStopReason::ExitedByGuest: return "ExitedByGuest";
+        case EmulatorStopReason::UnhandledSvc: return "UnhandledSvc";
         case EmulatorStopReason::InvalidInstruction: return "InvalidInstruction";
-        case EmulatorStopReason::MemoryFault:        return "MemoryFault";
-        default:                                     return "Unknown";
+        case EmulatorStopReason::MemoryFault: return "MemoryFault";
+        default: return "Unknown";
     }
 }
 
@@ -62,25 +89,19 @@ void setStatusSafe(const std::string& s) {
 void drawSurfaceFrame(ANativeWindow* win, uint64_t frame, const VoltTouchState& input, bool guestHalted) {
     if (!win) return;
     if (ANativeWindow_setBuffersGeometry(win, 0, 0, WINDOW_FORMAT_RGBA_8888) != 0) return;
-
     ANativeWindow_Buffer buf{};
     if (ANativeWindow_lock(win, &buf, nullptr) != 0 || !buf.bits) return;
-
     const uint8_t r = static_cast<uint8_t>(guestHalted ? 190 : ((frame * 3) % 180 + 30));
-    const uint8_t g = static_cast<uint8_t>(input.buttons ? 210 : 85);
+    const uint8_t g = static_cast<uint8_t>(input.buttonsMask ? 210 : 85);
     const uint8_t b = static_cast<uint8_t>(130 + static_cast<int>(input.leftStickX * 80.0f));
     const uint32_t pixel = (0xFFu << 24) | (static_cast<uint32_t>(b) << 16) |
                            (static_cast<uint32_t>(g) << 8) | static_cast<uint32_t>(r);
-
     uint8_t* row = static_cast<uint8_t*>(buf.bits);
     for (int y = 0; y < buf.height; ++y) {
         uint32_t* line = reinterpret_cast<uint32_t*>(row);
-        for (int x = 0; x < buf.width; ++x) {
-            line[x] = pixel;
-        }
+        for (int x = 0; x < buf.width; ++x) line[x] = pixel;
         row += buf.stride * 4;
     }
-
     ANativeWindow_unlockAndPost(win);
 }
 
@@ -90,7 +111,6 @@ void runnerLoop() {
         std::lock_guard<std::mutex> lock(g_stateMutex);
         currentRom = g_romPath;
     }
-
     if (currentRom.empty()) {
         setStatusSafe("ERRO: Caminho de ROM vazio");
         g_running.store(false);
@@ -108,7 +128,6 @@ void runnerLoop() {
     Memory mem(16ULL * 1024ULL * 1024ULL);
     mem.mapRegion(kRomLoadBaseAddr, 4ULL * 1024ULL * 1024ULL, "rom_exec", true);
     mem.mapRegion(kDefaultStackAddr - 0x10000ULL, 0x20000ULL, "guest_stack", false);
-
     std::string entryName;
     size_t loadedBytes = 0;
     bool loaded = loadMainExecutable(currentRom, rom, mem, kRomLoadBaseAddr, &entryName, &loadedBytes);
@@ -121,31 +140,28 @@ void runnerLoop() {
     VfsArchive vfs;
     VkContext vkContext;
     Aarch64Runner runner;
-
     CpuContext cpu;
     cpu.reset();
     cpu.setPc(kRomLoadBaseAddr);
     cpu.setSp(kDefaultStackAddr);
-
     SvcDispatcher dispatcher(services, hid, mem, &timer, &gpuQueue, &gpuState, &vfs);
     EmulatorLoop loop(runner, dispatcher, &timer);
 
-    uint64_t totalStepsAll = 0ULL;
-    uint64_t totalSvcsAll = 0ULL;
-    uint32_t lastSvcImm = 0U;
-    uint32_t lastSvcRes = 0U;
+    uint64_t totalStepsAll = 0;
+    uint64_t totalSvcsAll = 0;
+    uint32_t lastSvcImm = 0;
+    uint32_t lastSvcRes = 0;
     const char* lastStop = loaded ? "Running" : "NoExecutable";
     bool guestHalted = false;
-
     VOLT_LOGI("Runner core iniciado: fmt=%s size=%zu loaded=%d entry=%s",
               rom.format.c_str(), rom.sizeBytes, loaded ? 1 : 0, entryName.c_str());
 
     while (g_running.load()) {
-        VoltTouchState input = voltTouchSnapshot();
-        hid.setButtons(input.buttons);
+        const VoltTouchState input = voltTouchSnapshot();
+        hid.setButtons(toHidButtonMask(input.buttonsMask));
+        hid.setLeftStick(toStickAxis(input.leftStickX), toStickAxis(-input.leftStickY));
 
-        uint64_t f = g_frameCount.fetch_add(1) + 1;
-
+        const uint64_t f = g_frameCount.fetch_add(1) + 1;
         if (loaded && !guestHalted) {
             EmulatorLoopResult sliceRes = loop.run(cpu, mem, kStepsPerTick, kTicksPerStep);
             totalStepsAll += sliceRes.totalSteps;
@@ -153,50 +169,37 @@ void runnerLoop() {
             lastSvcImm = sliceRes.lastSvcImm;
             lastSvcRes = sliceRes.lastSvcResult;
             lastStop = stopReasonName(sliceRes.stopReason);
-
             if (sliceRes.stopReason == EmulatorStopReason::ExitedByGuest ||
                 sliceRes.stopReason == EmulatorStopReason::UnhandledSvc ||
                 sliceRes.stopReason == EmulatorStopReason::InvalidInstruction ||
-                sliceRes.stopReason == EmulatorStopReason::MemoryFault) {
-                guestHalted = true;
-            }
+                sliceRes.stopReason == EmulatorStopReason::MemoryFault) guestHalted = true;
         }
 
         vkContext.syncFromGpuState(gpuState);
-
         ANativeWindow* winCopy = nullptr;
         {
             std::lock_guard<std::mutex> lock(g_stateMutex);
             winCopy = g_window;
+            if (winCopy) ANativeWindow_acquire(winCopy);
         }
         drawSurfaceFrame(winCopy, f, input, guestHalted);
+        if (winCopy) ANativeWindow_release(winCopy);
 
         if (f % 15 == 0 || f == 1) {
             char line[768];
-            std::snprintf(
-                line,
-                sizeof(line),
-                "Fmt=%s (%s) | Entry=%s (%zu B, loaded=%s) | Frame=%llu | Stop=%s | Steps=%llu | SVC=%llu (last=0x%X, res=0x%X) | Btn=0x%X | %s",
-                rom.format.c_str(),
-                formatSizeHuman(rom.sizeBytes).c_str(),
-                entryName.empty() ? "none" : entryName.c_str(),
-                loadedBytes,
-                loaded ? "yes" : "no",
-                static_cast<unsigned long long>(f),
-                lastStop,
-                static_cast<unsigned long long>(totalStepsAll),
-                static_cast<unsigned long long>(totalSvcsAll),
-                static_cast<unsigned int>(lastSvcImm),
-                static_cast<unsigned int>(lastSvcRes),
-                static_cast<unsigned int>(input.buttons),
-                vkContext.summary().c_str()
-            );
+            std::snprintf(line, sizeof(line),
+                "Fmt=%s (%s) | Entry=%s (%zu B, loaded=%s) | Frame=%llu | Stop=%s | Steps=%llu | SVC=%llu (last=0x%X, res=0x%X) | Btn=0x%X | Stick=(%d,%d) | %s",
+                rom.format.c_str(), formatSizeHuman(rom.sizeBytes).c_str(),
+                entryName.empty() ? "none" : entryName.c_str(), loadedBytes,
+                loaded ? "yes" : "no", static_cast<unsigned long long>(f), lastStop,
+                static_cast<unsigned long long>(totalStepsAll), static_cast<unsigned long long>(totalSvcsAll),
+                static_cast<unsigned int>(lastSvcImm), static_cast<unsigned int>(lastSvcRes),
+                static_cast<unsigned int>(input.buttonsMask), toStickAxis(input.leftStickX),
+                toStickAxis(-input.leftStickY), vkContext.summary().c_str());
             setStatusSafe(line);
         }
-
         std::this_thread::sleep_for(std::chrono::milliseconds(16));
     }
-
     setStatusSafe("Parado no frame " + std::to_string(g_frameCount.load()) + " | Stop=" + lastStop);
 }
 } // namespace
@@ -207,12 +210,14 @@ void voltGameStart(const std::string& romPath, void* nativeWindow) {
         std::lock_guard<std::mutex> lock(g_stateMutex);
         g_romPath = romPath;
         if (nativeWindow) {
+            ANativeWindow* next = static_cast<ANativeWindow*>(nativeWindow);
+            ANativeWindow_acquire(next);
             if (g_window) ANativeWindow_release(g_window);
-            g_window = static_cast<ANativeWindow*>(nativeWindow);
-            ANativeWindow_acquire(g_window);
+            g_window = next;
         }
         g_status = "Carregando ROM e nucleo...";
     }
+    voltTouchReset();
     g_frameCount.store(0);
     g_running.store(true);
     g_worker = std::thread(runnerLoop);
@@ -220,31 +225,19 @@ void voltGameStart(const std::string& romPath, void* nativeWindow) {
 
 void voltGameSetWindow(void* nativeWindow) {
     std::lock_guard<std::mutex> lock(g_stateMutex);
-    if (g_window) {
-        ANativeWindow_release(g_window);
-        g_window = nullptr;
-    }
-    if (nativeWindow) {
-        g_window = static_cast<ANativeWindow*>(nativeWindow);
-        ANativeWindow_acquire(g_window);
-    }
+    ANativeWindow* next = static_cast<ANativeWindow*>(nativeWindow);
+    if (next) ANativeWindow_acquire(next);
+    if (g_window) ANativeWindow_release(g_window);
+    g_window = next;
 }
 
 void voltGameStop() {
     g_running.store(false);
-    if (g_worker.joinable()) {
-        g_worker.join();
-    }
+    if (g_worker.joinable()) g_worker.join();
 }
 
-bool voltGameIsRunning() {
-    return g_running.load();
-}
-
-uint64_t voltGameFrameCount() {
-    return g_frameCount.load();
-}
-
+bool voltGameIsRunning() { return g_running.load(); }
+uint64_t voltGameFrameCount() { return g_frameCount.load(); }
 std::string voltGameStatusText() {
     std::lock_guard<std::mutex> lock(g_stateMutex);
     return g_status;
