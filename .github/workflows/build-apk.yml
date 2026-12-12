@@ -24,13 +24,14 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
         with:
+          packages: "platform-tools"
           cache: true
 
       - name: Install NDK 27.0.12077973 and CMake 3.22.1
         run: |
           set -e
           for attempt in 1 2 3; do
-            if yes | sdkmanager --licenses >/dev/null 2>&1 && sdkmanager --install "ndk;27.0.12077973" "cmake;3.22.1" "platform-tools" "platforms;android-34"; then
+            if yes | sdkmanager --licenses >/dev/null 2>&1 && sdkmanager --install "platforms;android-34" "build-tools;34.0.0" "ndk;27.0.12077973" "cmake;3.22.1"; then
               break
             fi
             echo "Tentativa $attempt de sdkmanager falhou, tentando novamente..."
