@@ -76,7 +76,7 @@ jobs:
           set -euo pipefail
           # vcpkg invokes the CMake found on PATH for port builds. Force the
           # Android SDK CMake ahead of the runner's newer /usr/local/bin one.
-          export PATH="$ANDROID_HOME/cmake/3.22.1/bin:$PATH"
+          export PATH="$ANDROID_HOME/cmake/3.22.1/bin:/usr/bin:/bin:/usr/sbin:/sbin"
           hash -r
           echo "Selected CMake: $(command -v cmake)"
           cmake --version
