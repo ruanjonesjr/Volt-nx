@@ -271,4 +271,9 @@ public class MainActivity extends Activity {
         }
     }
 
+
+    public native void nativeStartContinuousRom(String romPath);
+    public native void nativeStopContinuousRom();
+    public native String nativeGetContinuousStatus();
+
 }
