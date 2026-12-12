@@ -22,9 +22,12 @@ struct VoltTouchState {
     uint32_t buttonsMask = 0u;
     float leftStickX = 0.0f;
     float leftStickY = 0.0f;
+    float rightStickX = 0.0f;
+    float rightStickY = 0.0f;
 };
 
 void voltTouchSetButton(uint32_t buttonMask, bool pressed);
 void voltTouchSetLeftStick(float x, float y);
+void voltTouchSetRightStick(float x, float y);
 void voltTouchReset();
 VoltTouchState voltTouchSnapshot();
