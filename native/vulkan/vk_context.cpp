@@ -22,6 +22,7 @@ struct VulkanApi {
     PFN_vkGetPhysicalDeviceQueueFamilyProperties vkGetPhysicalDeviceQueueFamilyProperties = nullptr;
     PFN_vkCreateDevice vkCreateDevice = nullptr;
     PFN_vkDestroyDevice vkDestroyDevice = nullptr;
+    PFN_vkGetDeviceQueue vkGetDeviceQueue = nullptr;
 };
 
 template <typename Fn>
@@ -42,7 +43,8 @@ bool loadVulkanApi(void* lib, VulkanApi& api) {
            loadSym(lib, "vkGetPhysicalDeviceProperties", api.vkGetPhysicalDeviceProperties) &&
            loadSym(lib, "vkGetPhysicalDeviceQueueFamilyProperties", api.vkGetPhysicalDeviceQueueFamilyProperties) &&
            loadSym(lib, "vkCreateDevice", api.vkCreateDevice) &&
-           loadSym(lib, "vkDestroyDevice", api.vkDestroyDevice);
+           loadSym(lib, "vkDestroyDevice", api.vkDestroyDevice) &&
+           loadSym(lib, "vkGetDeviceQueue", api.vkGetDeviceQueue);
 }
 
 bool hasInstanceExtension(const VulkanApi& api, const char* name) {
@@ -125,7 +127,9 @@ bool VkContext::initializeMinimalTest() {
     appInfo.applicationVersion = VK_MAKE_VERSION(0, 1, 0);
     appInfo.pEngineName = "VOLT-NX";
     appInfo.engineVersion = VK_MAKE_VERSION(0, 1, 0);
-    appInfo.apiVersion = VK_API_VERSION_1_1;
+    // Request Vulkan 1.0 for broad Android driver compatibility; use newer
+    // functionality only after checking the device and extension capabilities.
+    appInfo.apiVersion = VK_API_VERSION_1_0;
 
     VkInstanceCreateInfo instInfo{};
     instInfo.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
@@ -154,33 +158,60 @@ bool VkContext::initializeMinimalTest() {
     }
 
     std::vector<VkPhysicalDevice> gpus(gpuCount);
-    api.vkEnumeratePhysicalDevices(instance, &gpuCount, gpus.data());
-    VkPhysicalDevice phys = gpus[0];
-
-    VkPhysicalDeviceProperties props{};
-    api.vkGetPhysicalDeviceProperties(phys, &props);
-    VK_LOGI("Passo 4 OK: GPU=%s (vendor=0x%X device=0x%X api=0x%X)",
-            props.deviceName, props.vendorID, props.deviceID, props.apiVersion);
-
-    uint32_t qCount = 0;
-    api.vkGetPhysicalDeviceQueueFamilyProperties(phys, &qCount, nullptr);
-    std::vector<VkQueueFamilyProperties> qProps(qCount);
-    api.vkGetPhysicalDeviceQueueFamilyProperties(phys, &qCount, qProps.data());
-
-    uint32_t graphicsQueueFamily = UINT32_MAX;
-    for (uint32_t i = 0; i < qCount; ++i) {
-        if ((qProps[i].queueFlags & VK_QUEUE_GRAPHICS_BIT) != 0) {
-            graphicsQueueFamily = i;
-            break;
-        }
-    }
-    if (graphicsQueueFamily == UINT32_MAX) {
-        VK_LOGE("Nenhuma queue family grafica encontrada");
-        status = "No graphics queue family";
+    res = api.vkEnumeratePhysicalDevices(instance, &gpuCount, gpus.data());
+    if (res != VK_SUCCESS || gpuCount == 0) {
+        status = "Physical device enumeration failed";
         api.vkDestroyInstance(instance, nullptr);
         dlclose(vkLib);
         return false;
     }
+
+    // Do not assume device zero is usable. Inspect every adapter and select
+    // one that exposes a non-empty graphics queue family.
+    VkPhysicalDevice phys = VK_NULL_HANDLE;
+    VkPhysicalDeviceProperties props{};
+    uint32_t graphicsQueueFamily = UINT32_MAX;
+    int bestScore = -1;
+    for (VkPhysicalDevice candidate : gpus) {
+        VkPhysicalDeviceProperties candidateProps{};
+        api.vkGetPhysicalDeviceProperties(candidate, &candidateProps);
+        uint32_t qCount = 0;
+        api.vkGetPhysicalDeviceQueueFamilyProperties(candidate, &qCount, nullptr);
+        if (qCount == 0) continue;
+        std::vector<VkQueueFamilyProperties> qProps(qCount);
+        api.vkGetPhysicalDeviceQueueFamilyProperties(candidate, &qCount, qProps.data());
+
+        uint32_t candidateFamily = UINT32_MAX;
+        for (uint32_t i = 0; i < qCount; ++i) {
+            if (qProps[i].queueCount > 0 &&
+                (qProps[i].queueFlags & VK_QUEUE_GRAPHICS_BIT) != 0) {
+                candidateFamily = i;
+                break;
+            }
+        }
+        if (candidateFamily == UINT32_MAX) continue;
+
+        int score = static_cast<int>(candidateProps.apiVersion);
+        if (candidateProps.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU) score += 100000;
+        else if (candidateProps.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU) score += 50000;
+        else if (candidateProps.deviceType == VK_PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU) score += 10000;
+        if (score > bestScore) {
+            bestScore = score;
+            phys = candidate;
+            props = candidateProps;
+            graphicsQueueFamily = candidateFamily;
+        }
+    }
+    if (phys == VK_NULL_HANDLE || graphicsQueueFamily == UINT32_MAX) {
+        VK_LOGE("Nenhum dispositivo Vulkan com fila grafica utilizavel");
+        status = "No usable graphics device/queue";
+        api.vkDestroyInstance(instance, nullptr);
+        dlclose(vkLib);
+        return false;
+    }
+    VK_LOGI("GPU selecionada: %s (vendor=0x%X device=0x%X api=0x%X family=%u)",
+            props.deviceName, props.vendorID, props.deviceID, props.apiVersion,
+            graphicsQueueFamily);
 
     float priority = 1.0f;
     VkDeviceQueueCreateInfo qInfo{};
@@ -203,7 +234,7 @@ bool VkContext::initializeMinimalTest() {
         dlclose(vkLib);
         return false;
     }
-    VK_LOGI("Passo 5 OK: VkDevice criada na fila grafica %u", graphicsQueueFamily);
+    VkQueue graphicsQueue = VK_NULL_HANDLE;\n    api.vkGetDeviceQueue(device, graphicsQueueFamily, 0, &graphicsQueue);\n    if (graphicsQueue == VK_NULL_HANDLE) {\n        VK_LOGE("vkGetDeviceQueue retornou VK_NULL_HANDLE");\n        status = "vkGetDeviceQueue failed";\n        api.vkDestroyDevice(device, nullptr);\n        api.vkDestroyInstance(instance, nullptr);\n        dlclose(vkLib);\n        return false;\n    }\n    VK_LOGI("Passo 5 OK: VkDevice e VkQueue criadas na family %u", graphicsQueueFamily);
 
     vulkanAvailable = true;
     hasGraphicsQueue = true;
