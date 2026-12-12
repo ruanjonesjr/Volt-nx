@@ -145,6 +145,11 @@ public class MainActivity extends Activity implements NativeLibrary.MainActivity
         setContentView(frame);
 
         try {
+            if (!NativeLibrary.isNativeLibraryLoaded()) {
+                throw new IllegalStateException(
+                    "Não foi possível carregar libyuzu-android.so: "
+                    + NativeLibrary.getNativeLibraryLoadError());
+            }
             yuzu = new NativeLibrary();
             File yuzuDirectory = new File(getFilesDir(), "yuzu");
             if (!yuzuDirectory.exists() && !yuzuDirectory.mkdirs()) {
