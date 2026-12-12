@@ -47,4 +47,8 @@ public final class NativeLibrary {
     public native void pauseEmulation();
     public native void unpauseEmulation();
     public native boolean isRunning();
+    public static native void submitInlineKeyboardText(String text);
+    public static native void submitInlineKeyboardInput(int keyCode);
+    public native boolean isPaused();
+    public native double[] getPerfStats();
 }
