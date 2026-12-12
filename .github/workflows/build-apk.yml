@@ -85,6 +85,12 @@ jobs:
           # organization. That URL is gone; use the verified public mirror.
           sed -i 's|https://github.com/yuzu-emu/|https://github.com/yuzu-mirror/|g' third_party/yuzu/CMakeModules/DownloadExternals.cmake
           grep -F 'set(package_base_url "https://github.com/yuzu-mirror/")' third_party/yuzu/CMakeModules/DownloadExternals.cmake
+          # Oboe's Android OpenSL ES fallback references OpenSL ES symbols.
+          # The pinned Yuzu JNI target omitted the NDK system library at link time.
+          jni_cmake="third_party/yuzu/src/android/app/src/main/jni/CMakeLists.txt"
+          grep -Fq 'target_link_libraries(yuzu-android PRIVATE android camera2ndk EGL glad jnigraphics log)' "$jni_cmake"
+          sed -i '/target_link_libraries(yuzu-android PRIVATE android camera2ndk EGL glad jnigraphics log)/a target_link_libraries(yuzu-android PRIVATE OpenSLES)' "$jni_cmake"
+          grep -F 'target_link_libraries(yuzu-android PRIVATE OpenSLES)' "$jni_cmake"
           # Fail early if the Android FFmpeg archive is absent or incomplete.
           test -s third_party/yuzu/externals/ffmpeg/ffmpeg/RELEASE
           # vcpkg invokes the CMake found on PATH for port builds. Force the
